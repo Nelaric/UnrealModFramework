@@ -209,6 +209,11 @@ void FRuntime::DeliverAsset()
 		luaL_error(L, "unknown asset request");
 		return;
 	}
+	if (Token == MAX_uint64)
+	{
+		luaL_unref(L, LUA_REGISTRYINDEX, Ref);
+		return;
+	}
 	lua_rawgeti(L, LUA_REGISTRYINDEX, Ref);
 	luaL_unref(L, LUA_REGISTRYINDEX, Ref);
 	lua_rawgeti(L, -1, 1);

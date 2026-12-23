@@ -411,7 +411,24 @@ void FModProgram::StopWorld(uint64 ScopeId)
 {
 	for (const auto& Receiver : Persistent)
 	{
-		Receiver.Assets->CancelWorld(ScopeId);
+		// A persistent receiver survives this World. Drop its VM closures too,
+		// without invoking a user completion after the World has closed.
+		for (uint64 Ticket : Receiver.Assets->CancelWorld(ScopeId))
+		{
+			const uint64 Result[] = {Ticket, MAX_uint64};
+			const Env::FCall Call{TEXT("AssetCancelled"),
+			                      TEXT("umf.asset.v1"),
+			                      TEXT("Asset"),
+			                      {reinterpret_cast<const uint8*>(Result), sizeof(Result)}};
+			FModCallFrame Frame{Receiver, nullptr, {}, Call, {}};
+			Frame.bAssetDelivery = true;
+			Env::FReply Reply;
+			FString Error;
+			if (!Dispatch(Frame, Reply, Error))
+			{
+				UE_LOG(LogModExtensionHost, Warning, TEXT("Asset cancellation failed: %s"), *Error);
+			}
+		}
 	}
 	Environment.Deactivate(Env::EScope::World, ScopeId);
 }

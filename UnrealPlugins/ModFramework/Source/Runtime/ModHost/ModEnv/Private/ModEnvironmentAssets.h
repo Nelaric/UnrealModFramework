@@ -55,8 +55,9 @@ public:
 
 	/** @brief Drop outstanding requests when a persistent owner loses a World.
 	 * @param WorldId Retiring World identity.
+	 * @return Tickets whose guest callbacks must be discarded.
 	 */
-	void CancelWorld(uint64 WorldId);
+	TArray<uint64> CancelWorld(uint64 WorldId);
 
 private:
 	/// One resident asset can have hard and explicit soft owners.

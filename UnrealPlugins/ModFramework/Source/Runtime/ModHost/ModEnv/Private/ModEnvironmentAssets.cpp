@@ -39,16 +39,19 @@ FModAssetAccess::~FModAssetAccess()
 	}
 }
 
-void FModAssetAccess::CancelWorld(uint64 WorldId)
+TArray<uint64> FModAssetAccess::CancelWorld(uint64 WorldId)
 {
+	TArray<uint64> Cancelled;
 	for (auto It = Pending.CreateIterator(); It; ++It)
 	{
 		if (It.Value().WorldId == WorldId)
 		{
 			It.Value().Handle->CancelHandle();
+			Cancelled.Add(It.Key());
 			It.RemoveCurrent();
 		}
 	}
+	return Cancelled;
 }
 
 bool FModAssetAccess::Activate(const FAssetReferences& Table, const FString& Owner, FString& Error)
@@ -243,8 +246,7 @@ uint64 FModAssetAccess::LoadAsync(FModProgram& Program, FModCallFrame& Frame, co
 	{
 		const auto Access = WeakAccess.Pin();
 		const auto Caller = WeakProgram.Pin();
-		FPending Request{};
-		if (!Access || !Access->Pending.RemoveAndCopyValue(Ticket, Request) || !Caller || !Owner.IsValid())
+		if (!Access || !Caller || !Owner.IsValid())
 		{
 			return;
 		}
@@ -257,7 +259,8 @@ uint64 FModAssetAccess::LoadAsync(FModProgram& Program, FModCallFrame& Frame, co
 		const auto* Receiver = World ? World->FindReceiver(*Owner.Get())
 		                             : Caller->Persistent.FindByPredicate([&](const FModReceiver& Item)
 		                                                                  { return Item.Owner.Get() == Owner.Get(); });
-		if (!Receiver || Receiver->Assets != Access)
+		FPending Request{};
+		if (!Receiver || Receiver->Assets != Access || !Access->Pending.RemoveAndCopyValue(Ticket, Request))
 		{
 			return;
 		}

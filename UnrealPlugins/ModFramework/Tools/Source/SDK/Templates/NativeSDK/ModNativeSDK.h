@@ -539,7 +539,10 @@ struct FProgram
 			{
 				return -1;
 			}
-			Callback.mapped()(Result);
+			if (Result != std::numeric_limits<uint64>::max())
+			{
+				Callback.mapped()(Result);
+			}
 			Data[0] = Wire::Continue;
 			return 1;
 		}
