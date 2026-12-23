@@ -18,7 +18,9 @@
 | 检查下载 | `ModArchiveInspection.h` 中的 `Mod::Loader::InspectArchive` | 运行时配置初始化完成后可读取稳定的本地文件（支持工作线程），只验元数据和摘要，不做准入或挂载。 |
 | 包准入 | `ModLoader.h` 中的 `Mod::Loader::IModLoaderModule::Get()` | `LoadPackage` 支持路径、字节切片或可定位归档；成组加载用 `LoadPackageSet` 或 `LoadDirectory`，看 `FLoadResult::Error` 和 `Detail`。 |
 | 提供游戏访问 | `ModEnv` 的 `UModAPIHostSubsystem` | 注册存活提供者并留住注册句柄，在对应的 World 或本地玩家上下文打开调用方，`ModAPI` 负责作用域与权限检查。 |
-| 管理 World | `ModEnv` 的 `UModExtensionSubsystem` | 在 `Prepare` 前定义内容槽与锚点；检查返回值和 `IsReady`，失败看 `GetFailure` 或 `SetFailureHandler`，结束会话前先调 `Stop`。 |
+| 准备核心 World 计划 | `ModEnv` 的 `UModExtensionSubsystem` | 在 `Prepare` 前定义核心内容槽与必需的 Patch 锚点。检查返回值和 `IsReady`，失败时查看 `GetFailure` 或使用 `SetFailureHandler`，结束会话前调用 `Stop`。 |
+| 在运行中绑定资产和组件 | [可选运行时插件中的 `ModConvenience.h`](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md) | 游戏 C++ 用 `Mod::ContentSlot` 查询一次，或在 World 就绪前后用 `Mod::BindContentSlot` 绑定成员。`Mod::SpawnAnchor` 和 `Mod::AttachAnchor` 接受存活的场景组件。 |
+| 访问服务、对象和存档数据 | [`ModConvenience` 指南](https://github.com/Nelaric/UnrealModFramework/blob/main/UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#服务与对象) | 每次调用前检查游戏侧 `Mod::GetService<T>` 句柄。`Mod::FindObject<T>` 按 World 别名借用对象。`Mod::BindSaveData` 跟随当前存档槽位。 |
 | 存档或联机 | `Mod::Extension::FModExtensionSave` 和 `FModNetworkHandshake` | 由游戏提供存档迁移、接入待处理连接握手并决定何时放行玩法。 |
 
 手动选择包时先关闭自动准备。在包已准入、`Host` 和 `WorldExtensions` 有效且策略配套的前提下，调用顺序如下（两步报错都要处理，失败后记得清理）：

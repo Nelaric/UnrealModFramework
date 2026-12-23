@@ -8,7 +8,7 @@ English | [简体中文](GameDeveloperGuide.zh-CN.md)
 
 The game owns its operations, rules, and releases. UMF takes the capabilities you publish, generates an author SDK from them, and runs admitted Mod implementations against live game objects. Start small with a single operation in a standalone World, and bring in cooked content, multiplayer, or distribution only when your game actually needs them.
 
-[Installation](#install-modframework) · [Exports](#expose-capabilities-and-connect-gameplay) · [SDK](#generate-the-author-sdk) · [Loading](#install-and-admit-packages) · [World](#world) · [Saves and networking](#persistence-and-multiplayer) · [Distribution](#optional-distribution-extension) · [Release](#release)
+[Installation](#install-modframework) · [Exports](#expose-capabilities-and-connect-gameplay) · [SDK](#generate-the-author-sdk) · [Loading](#install-and-admit-packages) · [World](#world) · [Runtime bindings](#runtime-bindings) · [Saves and networking](#persistence-and-multiplayer) · [Distribution](#optional-distribution-extension) · [Release](#release)
 
 ## Install ModFramework
 
@@ -189,7 +189,7 @@ Call `GetStartupResults()` to inspect startup diagnostics. Directory watchers ca
 ### Integrate Mod startup and World readiness
 
 1. Once startup scanning admits the selected packages and the API host is up, UMF starts the default GameInstance Mod session. If your game chooses its package set or grants dynamically, set `bPrepareWorldAtStartup=False` and call `UModAPIHostSubsystem::StartExtensionSession` with your selection before preparing the first World. Persistent Mod instances receive their load-complete callback once per session.
-2. On the Game Thread, register live World providers, startup content slots, and any required Patch anchors ahead of preparation. On the default standalone path, the World subsystem's `OnWorldBeginPlay` calls `UModExtensionSubsystem::Prepare` before GameMode starts actors. With a custom World policy, call `Prepare` before the first gameplay call that Mods can affect. If your game requires the Mod plan to succeed before starting, check `IsReady` prior to `Super::StartPlay`, and use `SetFailureHandler` or `GetFailure` to surface errors. Inside C++ `BeginPlay`, run initialization Hooks that bind the Actor after `Super::BeginPlay()` returns.
+2. For the core World plan, register live World providers, startup content slots and required Patch anchors on the Game Thread before preparation. The optional [runtime bindings](#runtime-bindings) can also be added later. On the default standalone path, the World subsystem's `OnWorldBeginPlay` calls `UModExtensionSubsystem::Prepare` before GameMode starts actors. With a custom World policy, call `Prepare` before the first gameplay call that Mods can affect. If your game requires the Mod plan to succeed before starting, check `IsReady` prior to `Super::StartPlay`, and use `SetFailureHandler` or `GetFailure` to surface errors. Inside C++ `BeginPlay`, run initialization Hooks that bind the Actor after `Super::BeginPlay()` returns.
 3. At multiplayer login, check the base game release, generated contracts and Mod GUIDs in load order. Wait for the client's ready-plan acknowledgment before allowing Join. For saves, validate the base game release and required Mod GUIDs and migrate data and references before applying World effects.
 4. On shutdown, call `Stop` to block new callbacks, drain in-flight ones, and drop game-owned references. GameInstance Mod state persists across map travel, while World bindings have to be reacquired in the new World. Once every World has drained, call `EndExtensionSession`; the runtime releases Mod instances before freeing package leases.
 
@@ -203,7 +203,36 @@ For an exported local-player provider, add an alias under `NativePlayers` with i
 
 Leaving `FLoadPolicy::Grants` empty permits all published capabilities. As soon as the map has any entries, unlisted Mod IDs get an empty grant set at load time; session overrides can then be set explicitly per Mod. Read [grant precedence](Security.md) before enabling third-party Mods.
 
+### Runtime bindings
+
+For a character that can spawn or respawn during play, use the optional [ModExtensions_Convenience plugin](../UnrealPlugins/ModExtensions_Convenience/README.md). It runs in the game. Authors keep using the game's SDK and the existing packager.
+
+1. Copy `UnrealPlugins/ModExtensions_Convenience/` from the matching checkout into `<Game>/Plugins/` alongside `ModFramework/`. Enable `ModExtensions_Convenience` in the game project.
+2. For calls made only in a `.cpp` file, add `PrivateDependencyModuleNames.Add("ModConvenience");` in the game module's `.Build.cs`. Use a public dependency if public headers expose its types.
+3. Include `ModConvenience.h` in the implementation file. Call on the Game Thread with a live World context.
+
+Suppose `DefaultMesh` holds the game's original skeletal mesh. When a character in a ready World chooses its visible mesh, it can use one expression.
+
+~~~cpp
+GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));
+~~~
+
+This lookup returns the current selection. Before readiness it returns `DefaultMesh`. To receive a later selection, initialize a `TObjectPtr<USkeletalMesh> BodyMesh` field to the original mesh and bind it once per character.
+
+~~~cpp
+Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));
+~~~
+
+The binding updates the field. Apply `BodyMesh` to the component when the game refreshes the outfit. The game still owns skeleton compatibility and animation setup. Use `Mod::UnbindContent(this, &ThisClass::BodyMesh)` to stop following the selection.
+
+Give authors the key `Body/Hero`, the expected mesh type and the rig requirements. The package needs the cooked asset at `Content/UMF/Slots/Body/Hero.uasset` in the author project and the `Content.Body` grant. The [author example](../UnrealPlugins/ModExtensions_Convenience/README.md#author-asset-convention) shows how to include the asset in the build. Keep this dynamic entry out of the core `content` array. An existing core decision for the same key takes precedence.
+
+For a vehicle created during play, `Mod::AttachAnchor(VehicleBody, TEXT("Roof"))` opens an attachment point on that component. The [plugin guide](../UnrealPlugins/ModExtensions_Convenience/README.md#patches-and-data) covers cleanup, data containers, services and object access.
+
+
 ### Content, Patches and services
+
+Use the core interfaces below when the game must set allowed actions, validate individual candidates or require a Patch before gameplay starts.
 
 1. **Content** — Before `Prepare`, set up a `Mod::Extension::FContentSlot` with its asset class, optional base entries, and allowed actions, then register it with `DefineContentSlot`. For the `Badges` example in the SDK guide, accept `UTexture2D` and allow `bAllowProvide`. Once ready, call `ResolveContent(TEXT("Badges"), TEXT("HighScore"))` wherever the UI picks its texture, check `Status` (`Available`, `Disabled`, or `Missing`) before using `Path`, and hold a UE reference while displaying it. `Candidates` and `bUsedFallback` tell you how the slot resolved.
 2. **Patch** — Register anchors via `RegisterAnchor` with their level, transform, permission, and allowed effects so spawned Actors, component attachments, and data registrations stay within approved bounds. Read registered patch data with `ResolvePatchData`, and unregister anchors when their level unloads. Actor and component effects require authority.
@@ -231,6 +260,8 @@ Register this slot once per World on the Game Thread (note that required slots c
 Only package assets you have the rights to redistribute. For your own game content, expose stable IDs, content slots, or approved aliases and cook the base assets with the game. SDK generation transfers the public contract rather than exporting copies of your game assets; Mod assets live in the author project and mount under `/Mod_<guid>/`.
 
 ## Persistence and multiplayer
+
+With `ModConvenience` enabled, [slot helpers](../UnrealPlugins/ModExtensions_Convenience/README.md#saves) save the UE payload together with bound fields. Use the plugin to read slots it writes. For standard connections, [`Mod::EnableNetworkHandshake(this)`](../UnrealPlugins/ModExtensions_Convenience/README.md#networking) checks identity at login and compares World plans **after PostLogin**. For games that must complete verification before Join, follow the pending-connection flow below.
 
 Use `Mod::Extension::FModExtensionSave` as the snapshot boundary for game saves. Call `Capture` on a ready World, save via `WriteNewFile` while keeping the previous slot intact, and load with `ReadFile`. Call `GetMissingMods` to see what's missing so you can select packages before preparing the next World. Use `FWorldPolicy::ValidatePreparation` to check save admission and `StageSavedState` to migrate a copy before World effects run. `FModSavePolicy` handles block versions, step-by-step migrations, reference validation, and exemptions for older releases—preserving optional blocks while rejecting missing required data. Note that a WASM field archive on its own does not write a game save.
 

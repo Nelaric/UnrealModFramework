@@ -29,6 +29,7 @@ flowchart LR
 | 组件 | 职责 |
 | --- | --- |
 | ModFramework | `ModLoader` 管归档解析与挂载；`ModEnv` 统一管会话、World 计划、执行器和回调顺序；`ModWASM` 和 `ModBP` 分别执行两类 SDK 实现；`ModAPI` 负责游戏导出、对象绑定和调用授权；`ExportMetadata` 定义导出契约，`HAL` 提供目录变更通知。 |
+| [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md)（可选） | 游戏侧运行时模块 `ModConvenience` 负责资产与对象绑定、锚点、数据、服务、存档和联机检查。核心插件和 SDK 生成器均不依赖该模块。 |
 | ModExtensions_Distribution（可选） | `ModDistribution` 管账号会话、平台注册和 HTTP 访问，Steam、mod.io、Nexus 放在各自模块里；`ModManagement` 负责安装、导入、更新、配置方案和联机补齐；`ModPublishing` 负责在线发布，`ModDistributionEditor` 注册独立设置页。 |
 | ModExtensions_Lua（可选） | 提供 Lua 执行器，收集脚本并为游戏 SDK 生成 LuaLS 声明。 |
 | 宿主 Editor 与工具 | `BlueprintIntegration` 提供蓝图导出界面，`ExportCodeGenerator` 提供已保存元数据，`ModFrameworkEditor` 调起 ModTool。ModTool 的 `header`、`source`、`build`、`sdk` 四个命令组分别处理声明解析、Hook 源码变换、宿主构建校验和 SDK 生成。 |
@@ -89,7 +90,7 @@ stateDiagram-v2
 | World | 持有运行计划、回调、内容决议、服务和 Patch 效果；每个 World 的就绪状态、授权和句柄各自独立。 |
 | 本地玩家或对象 | 玩家绑定跟着本地玩家和所属 World 走；对象绑定在所属作用域和目标对象有效期内可用；其余玩家策略归游戏管。 |
 
-单机默认路径下，只要 World 是新建的、GameInstance 存在且开启了自动准备，`OnWorldBeginPlay` 就会调用 `Prepare`；`OnWorldTickStart` 负责检查就绪服务并派发排队 Event。联机或自定义准入流程则需要手动调 `Prepare`，并提前把内容槽、初始提供者和必需锚点注册好。
+单机默认路径下，只要 World 是新建的、GameInstance 存在且开启了自动准备，`OnWorldBeginPlay` 就会调用 `Prepare`；`OnWorldTickStart` 负责检查就绪服务并派发排队 Event。联机或自定义准入流程则需要手动调 `Prepare`，并提前注册核心内容槽、初始提供者和必需锚点。可选插件的[运行时绑定](GameDeveloperGuide.zh-CN.md#运行时绑定)也能在 World 就绪后建立。
 
 1. 选好包并开启或复用 GameInstance 会话。依赖项排在消费方之前，满足依赖的候选按偏好顺序排，同级用稳定 ID 决出先后；缺必需依赖、存在冲突或环路都会直接拒掉整个计划。
 2. 打开 API 作用域、装入定义、核对契约并跑 `ValidatePreparation`；完成内容决议、规划 Patch 并执行 `StageSavedState`，然后再实例化并注册 World 实现。
@@ -151,11 +152,20 @@ ModTool 在 `GameExport` 里保留了以 `UModBehavior` 为根的 SDK 行为继�
 
 ## 决议内容、服务与 World Patch
 
+核心计划在准备 World 时处理 `Extensions.json` 中的声明。
+
 - **内容**：游戏定义内容槽、逻辑 ID、接受的资产类和允许的操作，Mod 可以提供、替换或禁用条目。有合法的显式胜出者时优先用它，否则优先级最高的胜出，原版资产兜底；最高优先级里出现多个 Mod 并列则决议失败，而禁用项胜出会屏蔽该条目。游戏在实际要用到资源的地方做决议，加载后按 UE 正常所有权管理。
 - **服务**：World 服务按声明的提供者、类型、签名、版本范围和授权匹配。提供方在 **On Mod Register** 里注册（或挂在配好的 Patch Actor 上），消费方在 **On Mod Bind** 里拿类型化绑定。必需服务缺席、有歧义或不兼容都会让 World 准备失败；所有者、目标对象或 World 一失效，绑定就会过期。
 - **World Patch**：Patch 需要游戏预先定义锚点并授予权限，用来生成 Actor、在许可位置挂场景组件或注册 Cooked 数据资产。规划阶段会检查冲突、依赖和服务要求，Actor 和组件类效果只在权威端跑。必需效果不可用会导致准备失败；配置了等待条件的合规可选 Patch 可以等锚点出现后再应用。World 关闭时会把框架持有的效果全部清掉。
 
 计划准备失败时，不要放行玩法。碰到包或依赖被拒、缺授权或计划无效，修正输入或策略后按情况重新准备会话或 World；游戏层已经落地的副作用仍需游戏自己补偿。
+
+### ModConvenience 的动态绑定
+
+World 就绪后，插件为该 World 选中的包建立索引，只收录路径符合 `UMF/` 约定且在 `requiredGrants` 中声明了对应权限的资产。游戏可以在就绪前后绑定成员或组件。对象销毁或关卡卸载时释放关联效果。增减绑定不会改变会话已选中的包集合。
+
+同名核心内容槽已有决议时，优先采用核心结果，包括禁用条目。按目录查找的内容槽以最小的 `LoadRank` 为优先。该名次并列或胜出资产不可用时，保留游戏默认值。插件的联机清单按固定顺序汇总资源目录，双方即使按不同顺序生成 Actor，也能比较同一份目录。
+
 
 ## 程序准入与混合调度
 

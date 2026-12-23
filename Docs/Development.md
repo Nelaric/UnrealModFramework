@@ -14,6 +14,7 @@ This guide covers building the framework tools and TestSuite, running checks for
 | --- | --- |
 | [ModFramework](../UnrealPlugins/ModFramework/) | `Source/Runtime/` holds `ExportMetadata`, `Core/HAL`, `ModAPI`, and `ModHost/` (split into archive admission, environment, and executors). `Source/Editor/` owns export tooling and UI; `Source/ModFrameworkUHT/` hooks into UHT. |
 | [ModTool](../UnrealPlugins/ModFramework/Tools/Source/README.md) | Declaration analysis, host builds, SDK generation, and packaging templates. [CLI and artifacts](Reference/Tools.md) |
+| [Runtime helpers](../UnrealPlugins/ModExtensions_Convenience/README.md) | The optional `ModConvenience` module owns dynamic bindings, asset discovery, save integration and connection checks. It consumes the existing runtime APIs. |
 | [Distribution](../UnrealPlugins/ModExtensions_Distribution/) | Optional provider adapters, install management, profiles, settings, and publishing—independent from core. |
 | [TestSuite](../TestSuite/) · [Scripts](../Scripts/) | UE integration host and test cases, repository checks, and release tooling. |
 | [Docs](README.md) · [Contributing](../CONTRIBUTING.md) | Audience guides, [design contracts](Design.md), and branch/review rules. |

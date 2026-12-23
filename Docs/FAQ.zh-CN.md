@@ -54,6 +54,11 @@ Mod 作者可以——前提是工程使用匹配的预构建 SDK、游戏公开
 
 不行。作者的资产在打包时会从 `/Game/` 迁移到基于 GUID 的独立包根路径下，不会覆盖游戏原文件。要替换或扩展资源，请使用游戏定义的内容槽、World Patch 或专门开放的游戏接口。详见[资产路径](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#资产与身份)。
 
+### World 启动后还能使用新的内容槽吗？
+
+启用 [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md) 后，游戏可以在 `Prepare` 完成后给新生成的对象绑定资产。作者按游戏公布的[目录与权限约定](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#mod-作者的资源约定)制作资源，并让打包器从入包资产的运行时引用找到替换资源。对于核心 `content` 条目，游戏仍需在 `Prepare` 前定义对应的槽。
+
+
 ## 运行与分享
 
 ### 版本一致，为什么包仍被拒绝？

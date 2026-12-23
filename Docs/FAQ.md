@@ -54,6 +54,11 @@ Yes. Each concrete extension directly subclasses a published SDK parent, and mul
 
 No. Author assets are relocated from `/Game/` to a GUID-based package root, so matching filenames won't shadow game assets. Use a game-defined content slot, a World Patch, or an explicit game API instead. See [Asset paths](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.md#assets-and-identity).
 
+### Can I add a content slot after World startup?
+
+With [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.md), the game can bind an asset to a newly spawned object, even after `Prepare`. The author follows the game's [asset path and grant convention](../UnrealPlugins/ModExtensions_Convenience/README.md#author-asset-convention). A runtime reference from a packaged asset must bring the replacement into the package. For a core `content` entry, the game still defines the slot before `Prepare`.
+
+
 ## Playing and sharing
 
 ### Why was my Mod rejected when the version matched?

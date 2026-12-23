@@ -61,12 +61,16 @@ Cross-reference [ELoadError in ModLoader.h](../UnrealPlugins/ModFramework/Source
 
 ## Gameplay
 
+**A dynamic slot still shows the original mesh.** For [`Body/Hero`](../UnrealPlugins/ModExtensions_Convenience/README.md#author-asset-convention), confirm the packaged asset is `UMF/Slots/Body/Hero.Hero` relative to the Mod root and `requiredGrants` includes `Content.Body`. If `GetCandidates()` is empty, look for a missing runtime reference from a packaged Blueprint or asset. If candidates exist, check for a core decision, a tie at the lowest `LoadRank` or the wrong asset class. A one-shot query before readiness returns the original. A bound member can update later, but the game must still apply it to the visible component.
+
 - **Missing asset** — Check `packageRoot` against the Mod GUID, then inspect `ResolveContent`'s status, candidates, action permissions, fallback, and asset class. Make sure the game actually consumes the winning entry.
 - **Mounted but inactive** — Check session selection and `Prepare`. If status is `NotReady`, read the World failure detail, and confirm that the game includes the required executors and any matching `GameExport` host classes.
 - **Missing Hook or Event** — Make sure gameplay triggers the marked method or wired node *after* World readiness. Check source type, authority, stage, override name, and signature. Keep queued Event sources alive through the tick, invoke continuations exactly once in wrappers, and never replay an already-committed operation.
 - **Failed call** — For `BindingExpired` or `ObjectUnavailable`, reacquire a fresh binding. For `ReadOnly`, `ScopeMismatch`, or `PermissionDenied`, check the receiver and grant policy. `QueueFull` means the event was dropped—throttle publication rate.
 
 ## Multiplayer
+
+For the optional [network helpers](../UnrealPlugins/ModExtensions_Convenience/README.md#networking), distinguish an identity rejection at login from a disconnect after `PostLogin`. For the latter, compare the loaded maps and the dynamic asset paths, required grants and profile order on both peers. The following steps apply to the core handshake.
 
 Compare the handshake protocol, base game version, base registry digest, generated contracts and ordered Mod GUIDs across both peers. If `MakeLoginOption` returns empty, check for a valid `baseRegistrySha256` in the game release metadata. Walk through login verification, pending connection, map, client `ExpectedGameplayDigest`, readiness and pre-Join acknowledgment in order. Reset stale handshake state before retrying. See [Integration order](GameDeveloperGuide.md#persistence-and-multiplayer).
 

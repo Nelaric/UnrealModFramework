@@ -24,6 +24,7 @@ UMF 让游戏能够开放指定操作并加载兼容的 Mod。**游戏团队负�
 
 - **选择版本**：[目标与限制](Compatibility.zh-CN.md) · [升级旧接入和原生 Mod](Migration.zh-CN.md)
 - **设计玩法**：[API、Hook 和 Event](GameDeveloperGuide.zh-CN.md#开放能力并接入玩法) · [World 生命周期](Design.zh-CN.md#准备-world-并管理生命周期) · [存档与联机](GameDeveloperGuide.zh-CN.md#存档与多人游戏)
+- **开放角色换模** · [游戏侧接入](GameDeveloperGuide.zh-CN.md#运行时绑定) · [作者资源路径与权限](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#mod-作者的资源约定) · [排查换模未生效](Troubleshooting.zh-CN.md#玩法)
 - **制作内容**：[蓝图行为](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#创建-mod-行为蓝图) · [WASM C++](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#wasm) · [Lua 脚本](../UnrealPlugins/ModExtensions_Lua/README.zh-CN.md) · [资产与挂载根](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#资产与身份) · [依赖与服务](../UnrealPlugins/ModFramework/Tools/ModSDKTool/Resources/DevelopmentEditor/README.zh-CN.md#声明并绑定扩展)
 - **发行游戏**：[来源与权限](Security.zh-CN.md) · [配置发行扩展](GameDeveloperGuide.zh-CN.md#可选的发行扩展) · [发布暂存游戏](Reference/Tools.zh-CN.md#发布暂存游戏)
 - **理解实现**：[架构与执行](Design.zh-CN.md) · [ModTool 源码](../UnrealPlugins/ModFramework/Tools/Source/README.zh-CN.md) · [Wasmtime 依赖包](../UnrealPlugins/ModFramework/ThirdParty/Wasmtime/README.zh-CN.md) · [注释规范](Development/SourceComments.zh-CN.md)

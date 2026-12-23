@@ -29,6 +29,7 @@ flowchart LR
 | Component | Responsibility |
 | --- | --- |
 | ModFramework | `ModLoader` parses archives and manages mounts. `ModEnv` owns sessions, World plans, executors, and callback ordering. `ModWASM` and `ModBP` run their respective SDK implementations. `ModAPI` manages game exports, object bindings, and call authorization. `ExportMetadata` defines the export contract, and `HAL` provides directory change notifications. |
+| [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.md) (optional) | The game-side `ModConvenience` runtime module manages asset and object bindings, anchors, data, services, save slots and multiplayer checks. The core plugin and SDK generator have no dependency on it. |
 | ModExtensions_Distribution (optional) | `ModDistribution` handles sessions, provider registration, and HTTP access, while separate modules integrate Steam, mod.io, and Nexus. `ModManagement` covers installation, import, updates, profiles, and multiplayer acquisition. `ModPublishing` handles online publishing, and `ModDistributionEditor` registers the settings UI. |
 | ModExtensions_Lua (optional) | Provides the Lua executor, script collection and LuaLS declarations for the game SDK. |
 | Host Editor and tools | `BlueprintIntegration` provides the export UI, `ExportCodeGenerator` supplies saved metadata, and `ModFrameworkEditor` invokes `ModTool`. Its `header`, `source`, `build`, and `sdk` command groups resolve declarations, transform Hooks, verify host builds, and assemble SDKs. |
@@ -89,7 +90,7 @@ The diagram above tracks **World** states. Package mounts live at the process le
 | World | The prepared plan, callbacks, content resolutions, services, and Patch effects—each World tracks its own readiness, permissions, and handles. |
 | Local player or object | Player bindings follow their local player and World; object bindings stay valid for their owning scope while the target is alive. Any extra player policy stays in the game. |
 
-In standalone play, `OnWorldBeginPlay` calls `Prepare` automatically when the World is new, a GameInstance exists, and automatic preparation is turned on. `OnWorldTickStart` checks ready services and dispatches queued Events. Multiplayer or custom admission flows should call `Prepare` explicitly, registering content slots, initial providers, and required anchors beforehand.
+In standalone play, `OnWorldBeginPlay` calls `Prepare` automatically when the World is new, a GameInstance exists, and automatic preparation is turned on. `OnWorldTickStart` checks ready services and dispatches queued Events. Multiplayer or custom admission flows should call `Prepare` explicitly, registering core content slots, initial providers and required anchors beforehand. The optional [runtime bindings](GameDeveloperGuide.md#runtime-bindings) can also be created on a ready World.
 
 1. Pick packages and open (or reuse) the GameInstance session. Dependencies load ahead of consumers, preferred ordering ranks ready candidates, and stable IDs break ties. Missing required dependencies, conflicts, or cycles reject the plan.
 2. Open the API scope, install definitions, verify contracts, and run `ValidatePreparation`. Resolve content, plan Patches, and run `StageSavedState` before constructing and registering World implementations.
@@ -151,11 +152,20 @@ Blueprints go through standard UE compilation, cooking, and reflected `ExecuteX(
 
 ## Resolve content, services and World Patches
 
+The core plan evaluates declarations in `Extensions.json` when it prepares the World.
+
 - **Content.** The game defines slots, logical IDs, allowed asset classes, and permitted actions, and Mods can provide, replace, or disable entries. A valid explicit winner always takes precedence; otherwise the highest-priority candidate wins, with the base game as fallback. Ties at the top among Mod candidates fail resolution, and a winning disable hides the entry. Resolve slots right where gameplay needs the asset and follow normal UE ownership rules once loaded.
 - **Services.** World services match by declared provider, type, signature, version range, and grant. Providers register during **On Mod Register** or via a configured Patch Actor, and consumers acquire typed bindings during **On Mod Bind**. Missing, ambiguous, or incompatible required services fail World preparation; bindings expire if the owner, target, or World becomes invalid.
 - **World Patches.** Patches rely on game-defined anchors and grants to spawn Actors, attach scene components at approved points, or register cooked data assets. Planning checks conflicts, dependencies, and service requirements, and Actor/component effects execute on authority. Unavailable required effects fail preparation, while an eligible optional Patch configured to wait can defer until its anchor shows up. World teardown cleans up framework-owned effects.
 
 If preparation fails, hold back gameplay. Recover from rejected packages, missing grants, broken dependencies, or invalid plans by fixing the inputs or policy and preparing a fresh session or World. Any game-side side effects require game-specific rollback.
+
+### Dynamic bindings in ModConvenience
+
+When a World is ready, the plugin indexes packages selected for that World. It considers only matching `UMF/` paths with a corresponding entry in `requiredGrants`. The game may bind a member or component earlier or later. Removing an owner or unloading a level releases the associated effects. Changing bindings leaves the session's package selection intact.
+
+Core content decisions take precedence for the same key, including a disabled entry. For directory-based slots the smallest `LoadRank` wins. A tie at that rank or an unusable winner keeps the game's default. The plugin's network manifest includes the catalog in deterministic order so peers can compare it even if their Actors spawn in different orders.
+
 
 ## Program admission and mixed dispatch
 

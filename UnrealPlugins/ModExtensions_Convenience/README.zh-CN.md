@@ -1,28 +1,34 @@
 ﻿<!-- Copyright (c) 2026 Nelaric Contributors -->
 
+[English](README.md) | 简体中文
+
 # ModExtensions_Convenience
 
-在游戏工程中启用 `ModExtensions_Convenience`，使用它的模块依赖 `ModConvenience`。在游戏 C++ 的实现文件中包含 `ModConvenience.h` 即可。插件只依赖运行时模块，沿用已有的 Mod 包、游戏导出与会话权限。已发布的独立作者 SDK 不会自动获得这些宿主 C++ 接口。
+游戏创建对象时就能用 `ModExtensions_Convenience` 选择资源或绑定成员。这个可选插件只在游戏运行时工作，无需增加源码扫描步骤，也不会向作者 SDK 添加接口。
+
+[游戏侧接入](../../Docs/GameDeveloperGuide.zh-CN.md#运行时绑定) · [作者资源约定](#mod-作者的资源约定) · [场景](#场景和数据) · [服务](#服务与对象) · [存档](#存档) · [联机](#联机)
+
+在游戏工程中同时启用 `ModFramework` 和 `ModExtensions_Convenience`。只在游戏 `.cpp` 中调用时，在模块的 `.Build.cs` 中加入 `PrivateDependencyModuleNames.Add("ModConvenience");`，再包含 `ModConvenience.h`。示例中的类和成员由游戏定义。
 
 在游戏线程使用存活对象作为上下文。可以在 World 准备前后登记绑定，也可以在运行中创建、移除对象。一次读取只返回当时的结果。持续绑定会在 World 就绪时应用，在解绑或 World 关闭时撤销。不同 World（包括并行 PIE）各自管理内容、锚点和服务。
 
 ## 内容槽
 
-以下调用相互独立。显式名称在移动游戏资源后仍然有效。
+`DefaultMesh` 保存原版资源。绑定前先将 `BodyMesh` 初始化为原版资源。每行都是一种独立用法。
 
-~~~cpp
-Mesh = Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh);
-Mesh = Mod::ContentSlot(this, DefaultMesh);
-GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));
-Mod::BindContentSlot(this, &ThisClass::Mesh, TEXT("Body/Hero"));
-Mod::UnbindContent(this, &ThisClass::Mesh);
-~~~
+| 目标 | 游戏侧 C++ |
+| --- | --- |
+| 指定公开名称，查询一次 | `BodyMesh = Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh);` |
+| 从默认资源的包路径推导名称 | `BodyMesh = Mod::ContentSlot(this, DefaultMesh);` |
+| 将当前选择应用到角色 | `GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));` |
+| 让当前实例的成员在 World 就绪时自动更新 | `Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));` |
+| 解除绑定 | `Mod::UnbindContent(this, &ThisClass::BodyMesh);` |
 
 成员绑定支持 `T*` 和 `TObjectPtr<T>`。它会写回字段。需要通知组件刷新时，游戏仍应在使用资源的地方调用组件的 Setter。未就绪、没有候选、最高优先级并列或类型不匹配时保留原资源。若已有同名核心槽的决议，优先采用它，包括禁用结果。可以通过 `Mod::TContentSlot<USkeletalMesh> Body(this, TEXT("Body/Hero"), DefaultMesh);` 查询 `Get()`、`GetDefault()`、`GetCandidates()`、`GetModId()` 和 `IsOverridden()`。
 
 ## Mod 作者的资源约定
 
-将资产放进作者工程下列位置，并确保它们已被现有打包流程 Cook 到 Mod 包中。资产对象名与文件名一致。每个表格行是一个独立示例。
+使用游戏方公布的名称和资产类型。`Slots` 的权限取名称的第一段，`Body/Hero` 和 `Body/Merchant` 都使用 `Content.Body`。`Spawn`、`Attach` 和 `Data` 的权限取锚点名或集合名，将斜线换成点，再加上 `Patch.` 前缀。`Data` 路径中最后的文件名是条目 ID。资产对象名应与去掉扩展名的文件名一致。
 
 | 游戏调用 | 作者工程中的资产 | 需要声明的权限 |
 |---|---|---|
@@ -32,7 +38,11 @@ Mod::UnbindContent(this, &ThisClass::Mesh);
 | `AttachAnchor(Point, TEXT("Weapon"))` | `Content/UMF/Attach/Weapon.uasset`，场景组件蓝图 | `Patch.Weapon` |
 | `ExtendData(this, TEXT("Recipes"), Recipes)` | `Content/UMF/Data/Recipes/Soup.uasset`，数据资产 | `Patch.Recipes` |
 
-例如，仅替换主角模型的 Mod 使用以下 `Extensions.json`。这里的 `requiredGrants` 由原有会话准入流程核准。受限游戏需要实际授予该权限。未声明对应权限的目录不会参与插件的自动发现。
+### 打包主角替换模型
+
+1. 在装有游戏 SDK 的作者工程中，把符合游戏骨架要求的骨骼网格保存为 `/Game/UMF/Slots/Body/Hero.Hero`。
+2. 让打包器能沿运行时引用找到模型。例如，在直接继承 SDK 公开父类的非抽象 Mod 蓝图中，新建一个 **Skeletal Mesh Object Reference** 类型的变量，在类默认值中选中 `Hero`，然后编译并保存蓝图。如果已有入包资产在运行时引用模型，可直接复用这条引用。
+3. 在作者工程根目录的 `Extensions.json` 中声明以下权限。已有其他声明时合并到原文件中。游戏在会话准入时核对授权。
 
 ~~~json
 {
@@ -40,6 +50,9 @@ Mod::UnbindContent(this, &ThisClass::Mesh);
   "requiredGrants": [{ "id": "Content.Body" }]
 }
 ~~~
+
+用配套 SDK 打包。打包器从已保存的 Mod 实现蓝图和核心 `content`、`patches` 声明中引用的资产开始，沿运行时引用收集依赖。**仅把资产放入约定目录并填写 `requiredGrants`，不会让打包器收录它。** 插件在运行时从已准入的包里查找路径和权限。漏写权限时会跳过该候选，声明了权限却未获批准时可能导致整个包无法通过准入。
+
 
 同一项动态资源无需再写入 `content` 或 `patches`。这两个旧字段仍由核心在启动时校验。一个在核心准入时被拒绝的包不会进入插件。插件仅索引当前 World 已选中的包，按配置方案中的 LoadRank 从小到大处理。运行中可以增减绑定，改变核心会话的包集合仍然遵守原有的挂载规则。
 
