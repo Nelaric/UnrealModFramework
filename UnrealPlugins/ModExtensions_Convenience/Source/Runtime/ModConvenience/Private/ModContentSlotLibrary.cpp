@@ -11,7 +11,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
+#if MODCONVENIENCE_WITH_NIAGARA
+#include "ModNiagaraContentSlot.h"
 #include "NiagaraSystem.h"
+#endif
 #include "Particles/ParticleSystem.h"
 #include "Sound/SoundBase.h"
 
@@ -126,13 +129,16 @@ UModSoundContentSlot* UModContentSlotLibrary::BindSoundContentSlot(UAudioCompone
 	                                                             SlotId, OnChanged, OnChangedSimple);
 }
 
-UModNiagaraContentSlot* UModContentSlotLibrary::BindNiagaraSystemContentSlot(UNiagaraComponent* Target, FName SlotId,
-                                                                             const FOnModNiagaraSlotChanged& OnChanged,
-                                                                             const FOnModSlotUpdated& OnChangedSimple)
+#if MODCONVENIENCE_WITH_NIAGARA
+UModNiagaraContentSlot*
+UModNiagaraContentSlotLibrary::BindNiagaraSystemContentSlot(UNiagaraComponent* Target, FName SlotId,
+                                                            const FOnModNiagaraSlotChanged& OnChanged,
+                                                            const FOnModSlotUpdated& OnChangedSimple)
 {
 	return Mod::Convenience::BindBlueprint<UModNiagaraContentSlot>(
 	    Mod::NiagaraSystem(Target).Access, UNiagaraSystem::StaticClass(), SlotId, OnChanged, OnChangedSimple);
 }
+#endif
 
 UModParticleSystemContentSlot*
 UModContentSlotLibrary::BindParticleSystemContentSlot(UParticleSystemComponent* Target, FName SlotId,

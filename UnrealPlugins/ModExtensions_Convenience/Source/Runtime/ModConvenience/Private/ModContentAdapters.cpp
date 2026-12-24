@@ -16,8 +16,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#if MODCONVENIENCE_WITH_NIAGARA
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#endif
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Sound/SoundBase.h"
@@ -212,11 +214,13 @@ TContentTarget<USoundBase> Sound(UAudioComponent* Target)
 	return Property(Target, &UAudioComponent::GetSound, &UAudioComponent::SetSound);
 }
 
+#if MODCONVENIENCE_WITH_NIAGARA
 TContentTarget<UNiagaraSystem> NiagaraSystem(UNiagaraComponent* Target)
 {
 	return Property(Target, &UNiagaraComponent::GetAsset,
 	                [](UNiagaraComponent* Component, UNiagaraSystem* System) { Component->SetAsset(System, false); });
 }
+#endif
 
 TContentTarget<UParticleSystem> ParticleSystem(UParticleSystemComponent* Target)
 {
