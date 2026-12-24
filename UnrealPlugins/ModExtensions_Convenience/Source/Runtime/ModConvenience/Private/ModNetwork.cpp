@@ -31,7 +31,7 @@ struct FNetwork
 };
 
 TMap<TWeakObjectPtr<UGameInstance>, TSharedPtr<FNetwork>> Networks;
-FDelegateHandle Pending;
+FDelegateHandle PendingConnectionHandle;
 FDelegateHandle PreLogin;
 FDelegateHandle PostLogin;
 FDelegateHandle Cleanup;
@@ -191,7 +191,7 @@ void BeginPlanCheck(AGameModeBase* Mode, APlayerController* Player)
 
 void StartNetworking()
 {
-	Pending = FNetDelegates::OnPendingNetGameConnectionCreated.AddStatic(&AddLogin);
+	PendingConnectionHandle = FNetDelegates::OnPendingNetGameConnectionCreated.AddStatic(&AddLogin);
 	PreLogin = FGameModeEvents::OnGameModePreLoginEvent().AddStatic(&Verify);
 	PostLogin = FGameModeEvents::OnGameModePostLoginEvent().AddStatic(&BeginPlanCheck);
 	Cleanup = FWorldDelegates::OnWorldCleanup.AddLambda(
@@ -221,7 +221,7 @@ void StopNetworking()
 	{
 		GEngine->OnNetworkFailure().Remove(Failure);
 	}
-	FNetDelegates::OnPendingNetGameConnectionCreated.Remove(Pending);
+	FNetDelegates::OnPendingNetGameConnectionCreated.Remove(PendingConnectionHandle);
 	FGameModeEvents::OnGameModePreLoginEvent().Remove(PreLogin);
 	FGameModeEvents::OnGameModePostLoginEvent().Remove(PostLogin);
 	FWorldDelegates::OnWorldCleanup.Remove(Cleanup);
