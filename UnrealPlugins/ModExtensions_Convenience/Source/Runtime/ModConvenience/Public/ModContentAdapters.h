@@ -138,11 +138,13 @@ MODCONVENIENCE_API TContentTarget<UTexture> TextureParameter(UMaterialInstanceDy
  */
 MODCONVENIENCE_API TContentTarget<USoundBase> Sound(UAudioComponent* Target);
 
+#if MODCONVENIENCE_WITH_NIAGARA
 /** @brief The Niagara system, preserving compatible user parameters.
  * @param Target Live object to bind on the game thread.
  * @return A target for BindContentSlot.
  */
 MODCONVENIENCE_API TContentTarget<UNiagaraSystem> NiagaraSystem(UNiagaraComponent* Target);
+#endif
 
 /** @brief The Cascade particle template.
  * @param Target Live object to bind on the game thread.

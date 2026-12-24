@@ -58,7 +58,7 @@ On **Begin Play** or **Construct**, bind the target and store the returned **Slo
 | `Mod::BrushTexture(Avatar)` | `UImage` | `UTexture2D` | **Bind Brush Texture Content Slot** |
 | `Mod::BrushMaterial(HealthBar)` | `UImage` | `UMaterialInterface` | **Bind Brush Material Content Slot** |
 
-Animation requires a single-node player and leaves animation blueprints alone. Named material bindings resolve the slot again when a mesh changes. A dynamic material must already declare the texture parameter. Brush adapters preserve brush layout. The plugin uses UMG and Niagara. Its editor module supplies the Blueprint member picker.
+Animation requires a single-node player and leaves animation blueprints alone. Named material bindings resolve the slot again when a mesh changes. A dynamic material must already declare the texture parameter. Brush adapters preserve brush layout. The plugin uses UMG. The Niagara adapter and its typed node are available when the engine includes Niagara and the target enables it. Its editor module supplies the Blueprint member picker.
 
 ## Author asset convention
 

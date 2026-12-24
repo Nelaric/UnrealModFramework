@@ -9,7 +9,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
+#if MODCONVENIENCE_WITH_NIAGARA
+#include "ModNiagaraContentSlot.h"
 #include "NiagaraSystem.h"
+#endif
 #include "Particles/ParticleSystem.h"
 #include "Sound/SoundBase.h"
 
@@ -118,6 +121,7 @@ USoundBase* UModSoundContentSlot::GetApplied() const
 	return Cast<USoundBase>(Handle.GetApplied());
 }
 
+#if MODCONVENIENCE_WITH_NIAGARA
 UNiagaraSystem* UModNiagaraContentSlot::Get() const
 {
 	return Cast<UNiagaraSystem>(Handle.Get());
@@ -132,6 +136,7 @@ UNiagaraSystem* UModNiagaraContentSlot::GetApplied() const
 {
 	return Cast<UNiagaraSystem>(Handle.GetApplied());
 }
+#endif
 
 UParticleSystem* UModParticleSystemContentSlot::Get() const
 {
