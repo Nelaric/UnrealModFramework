@@ -11,6 +11,9 @@
 #include "Misc/ScopeExit.h"
 #include "ModContentAdapters.h"
 #include "ModContentSlotLibrary.h"
+#if MODCONVENIENCE_WITH_NIAGARA
+#include "ModNiagaraContentSlot.h"
+#endif
 #include "ModTestSave.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
@@ -175,6 +178,7 @@ bool FContentSlotBlueprintNodesTest::RunTest(const FString&)
 	{
 		const TCHAR* Name;
 		UClass* SlotType;
+		UClass* Library = UModContentSlotLibrary::StaticClass();
 	};
 	const FNode Nodes[] = {
 	    {TEXT("BindSkeletalMeshContentSlot"), UModSkeletalMeshContentSlot::StaticClass()},
@@ -185,7 +189,10 @@ bool FContentSlotBlueprintNodesTest::RunTest(const FString&)
 	    {TEXT("BindDecalMaterialContentSlot"), UModMaterialContentSlot::StaticClass()},
 	    {TEXT("BindTextureParameterContentSlot"), UModTextureContentSlot::StaticClass()},
 	    {TEXT("BindSoundContentSlot"), UModSoundContentSlot::StaticClass()},
-	    {TEXT("BindNiagaraSystemContentSlot"), UModNiagaraContentSlot::StaticClass()},
+#if MODCONVENIENCE_WITH_NIAGARA
+	    {TEXT("BindNiagaraSystemContentSlot"), UModNiagaraContentSlot::StaticClass(),
+	     UModNiagaraContentSlotLibrary::StaticClass()},
+#endif
 	    {TEXT("BindParticleSystemContentSlot"), UModParticleSystemContentSlot::StaticClass()},
 	    {TEXT("BindBrushTextureContentSlot"), UModTexture2DContentSlot::StaticClass()},
 	    {TEXT("BindBrushMaterialContentSlot"), UModMaterialContentSlot::StaticClass()},
@@ -195,7 +202,7 @@ bool FContentSlotBlueprintNodesTest::RunTest(const FString&)
 	UClass* Library = UModContentSlotLibrary::StaticClass();
 	for (const auto& Node : Nodes)
 	{
-		UFunction* Bind = Library->FindFunctionByName(FName(Node.Name));
+		UFunction* Bind = Node.Library->FindFunctionByName(FName(Node.Name));
 		if (!TestNotNull(Node.Name, Bind))
 		{
 			return false;
