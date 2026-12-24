@@ -9,7 +9,7 @@
 | 插件 | 主要作用 | 适用场景 |
 | --- | --- | --- |
 | [ModFramework](ModFramework/) | 开放游戏 API、Hook 和事件，生成作者 SDK，提供 Mod 打包和加载能力。支持 WebAssembly、蓝图行为和 Cooked 资产。 | 为游戏[首次接入 Mod 支持](../Docs/GettingStarted/GameDeveloper.zh-CN.md)。 |
-| [ModExtensions_Convenience](ModExtensions_Convenience/README.zh-CN.md) | 提供游戏侧 C++ 接口，支持资源绑定、场景锚点、数据扩展、服务、对象访问、存档和联机检查。 | 一行代码选择角色模型，或给运行中生成的车辆开放挂载点。 |
+| [ModExtensions_Convenience](ModExtensions_Convenience/README.zh-CN.md) | 提供 C++ 和蓝图资源绑定，以及场景锚点、数据扩展、服务、对象访问、存档和联机检查。 | 一行代码选择角色模型，或给运行中生成的车辆开放挂载点。 |
 | [ModExtensions_Distribution](ModExtensions_Distribution/README.zh-CN.md) | 导入本地文件，搜索在线目录，管理安装、版本和配置方案，并提供编辑器发布工具。 | 让玩家在游戏内管理 Mod，或接入分发平台。 |
 | [ModExtensions_Lua](ModExtensions_Lua/README.zh-CN.md) | 在沙箱中执行 Lua 源码，并在作者 SDK 中提供 Lua 接口声明。 | 让作者用 Lua 脚本调用游戏开放的接口，扩展玩法。 |
 

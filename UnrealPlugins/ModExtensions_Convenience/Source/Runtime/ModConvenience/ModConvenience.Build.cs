@@ -7,7 +7,9 @@ public class ModConvenience : ModuleRules
 		: base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "ModAPI", "ModEnv" });
-		PrivateDependencyModuleNames.AddRange(new[] { "ModLoader", "NetCore", "CoreOnline" });
+		PublicDependencyModuleNames.AddRange(
+			new[] { "Core", "CoreUObject", "Engine", "ModAPI", "ModEnv", "Niagara", "UMG" }
+		);
+		PrivateDependencyModuleNames.AddRange(new[] { "ModLoader", "NetCore", "CoreOnline", "SlateCore" });
 	}
 }

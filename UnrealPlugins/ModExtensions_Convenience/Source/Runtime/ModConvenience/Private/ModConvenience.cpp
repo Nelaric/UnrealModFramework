@@ -8,6 +8,7 @@
 #include "ModBehavior.h"
 #include "ModExtensionSubsystem.h"
 #include "ModInstance.h"
+#include "ModLoader.h"
 #include "Modules/ModuleManager.h"
 
 namespace Mod::Convenience
@@ -15,7 +16,17 @@ namespace Mod::Convenience
 namespace
 {
 TMap<TWeakObjectPtr<UWorld>, TSharedPtr<FWorldState>> Worlds;
+
+// The loader's notification can precede admission. Rebuild only from the
+// World selection, outside loader dispatch.
+void InvalidateCatalogs()
+{
+	for (auto& Pair : Worlds)
+	{
+		Pair.Value->bCatalogDirty = true;
+	}
 }
+} // namespace
 
 bool IsHost(const UObject* Context)
 {
@@ -164,15 +175,22 @@ void FWorldState::Refresh()
 	}
 	auto* Extensions = World.IsValid() ? World->GetSubsystem<UModExtensionSubsystem>() : nullptr;
 	const bool bNowReady = Extensions && Extensions->IsReady();
-	if (bNowReady == bReady)
+	const bool bTransition = bNowReady != bReady;
+	if (!bTransition && (!bReady || (!bCatalogDirty && Extensions->MatchesGameplayDigest(ContentDigest))))
 	{
 		return;
 	}
 	TGuardValue<bool> Guard(bUpdating, true);
 	bReady = bNowReady;
+	bCatalogDirty = false;
 	if (bReady)
 	{
 		Catalog(*Extensions);
+	}
+	ResolveSlots();
+	if (!bTransition || bClosed)
+	{
+		return;
 	}
 	// Calling an installer, spawning an Actor or destroying it may change both lists.
 	const auto Fields = Members;
@@ -204,6 +222,8 @@ void FWorldState::Refresh()
 		Callers.Reset();
 		Published.Reset();
 		GameplayDigest.Reset();
+		ContentDigest.Reset();
+		Revisions.Reset();
 		Index.Reset();
 		Assets.Reset();
 	}
@@ -212,6 +232,7 @@ void FWorldState::Refresh()
 void FWorldState::Tick()
 {
 	Refresh();
+	TickSlots();
 	if (bReady && (Published.Num() || Callers.Num()))
 	{
 		UpdateServices();
@@ -274,6 +295,7 @@ void FWorldState::Close()
 {
 	bClosed = true;
 	bReady = false;
+	CloseSlots();
 	for (const auto& Field : Members)
 	{
 		Field->bRemoved = true;
@@ -298,6 +320,11 @@ class FConvenienceModule final : public IModuleInterface
 public:
 	void StartupModule() override
 	{
+		auto& LoaderModule = Loader::IModLoaderModule::Get();
+		Loaded = LoaderModule.OnLoadCompleted().AddLambda(
+		    [](Loader::ELoadOrigin, const FString&, TConstArrayView<Loader::FLoadResult>) { InvalidateCatalogs(); });
+		Unloading =
+		    LoaderModule.OnBeforeUnload().AddLambda([](const Loader::FMountedPackage&) { InvalidateCatalogs(); });
 		Tick = FWorldDelegates::OnWorldTickStart.AddLambda(
 		    [](UWorld* World, ELevelTick, float)
 		    {
@@ -329,6 +356,11 @@ public:
 
 	void ShutdownModule() override
 	{
+		if (auto* LoaderModule = FModuleManager::GetModulePtr<Loader::IModLoaderModule>(TEXT("ModLoader")))
+		{
+			LoaderModule->OnLoadCompleted().Remove(Loaded);
+			LoaderModule->OnBeforeUnload().Remove(Unloading);
+		}
 		StopNetworking();
 		FWorldDelegates::OnWorldTickStart.Remove(Tick);
 		FWorldDelegates::LevelRemovedFromWorld.Remove(LevelRemoved);
@@ -344,6 +376,8 @@ public:
 	}
 
 private:
+	FDelegateHandle Loaded;
+	FDelegateHandle Unloading;
 	FDelegateHandle Tick;
 	FDelegateHandle Cleanup;
 	FDelegateHandle LevelRemoved;

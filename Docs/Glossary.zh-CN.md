@@ -34,7 +34,7 @@
 | Event（事件） | 游戏发出的公开通知，可立即投递或在 World Tick 时投递。 |
 | Provider / Binding（提供者与绑定） | 提供者是实现某套 API 的存活对象；绑定则是限定作用域的访问句柄，用于使用其公开视图。 |
 | 内容槽 / World Patch | 内容槽由游戏定义逻辑资产的替换规则；World Patch 在获准的 World 锚点上施加效果。 |
-| [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md) | 游戏侧可选插件。其 `ModConvenience` 模块支持一次性查询资源，也能在 World 运行期间为对象成员建立持续绑定。 |
+| [ModExtensions_Convenience](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md) | 游戏侧可选插件。其 `ModConvenience` 模块允许 C++ 和蓝图绑定资产变量和组件属性。 |
 
 ## 包与资产
 

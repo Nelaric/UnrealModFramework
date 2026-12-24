@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include "ModContentSlot.h"
+#include "ModContentAdapters.h"
 #include "ModNetwork.h"
 #include "ModObject.h"
 #include "ModSave.h"
