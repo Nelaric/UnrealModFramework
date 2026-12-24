@@ -63,6 +63,13 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ModExtensions_Convenience",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
 			"Name": "ModExtensions_Distribution",
 			"Enabled": true
 		}
