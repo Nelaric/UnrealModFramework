@@ -11,6 +11,7 @@
 	"Plugins": [
 		{
 			"Name": "Niagara",
+			"Optional": true,
 			"Enabled": true
 		},
 		{

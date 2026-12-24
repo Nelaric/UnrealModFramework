@@ -14,7 +14,6 @@ class UDecalComponent;
 class UImage;
 class UMaterialInstanceDynamic;
 class UMeshComponent;
-class UNiagaraComponent;
 class UParticleSystemComponent;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
@@ -42,9 +41,6 @@ DECLARE_DYNAMIC_DELEGATE_OneParam(FOnModTexture2DSlotChanged, UModTexture2DConte
 
 /// Deferred update carrying a USoundBase slot.
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnModSoundSlotChanged, UModSoundContentSlot*, Slot);
-
-/// Deferred update carrying a UNiagaraSystem slot.
-DECLARE_DYNAMIC_DELEGATE_OneParam(FOnModNiagaraSlotChanged, UModNiagaraContentSlot*, Slot);
 
 /// Deferred update carrying a UParticleSystem slot.
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnModParticleSystemSlotChanged, UModParticleSystemContentSlot*, Slot);
@@ -179,20 +175,6 @@ public:
 	static UModSoundContentSlot* BindSoundContentSlot(UAudioComponent* Target, FName SlotId,
 	                                                  const FOnModSoundSlotChanged& OnChanged,
 	                                                  const FOnModSlotUpdated& OnChangedSimple);
-
-	UFUNCTION(BlueprintCallable, Category = "Mod|Content Slots",
-	          meta = (DisplayName = "Bind Niagara System Content Slot", ReturnDisplayName = "Slot",
-	                  AutoCreateRefTerm = "OnChanged,OnChangedSimple", AdvancedDisplay = "OnChangedSimple"))
-	/** @brief The Niagara system, preserving compatible user parameters.
-	 * @param Target Live target in the game World.
-	 * @param SlotId Public content key.
-	 * @param OnChanged Optional callback with the returned slot.
-	 * @param OnChangedSimple Alternative callback without arguments.
-	 * @return Slot or null for invalid inputs or conflicting callbacks.
-	 */
-	static UModNiagaraContentSlot* BindNiagaraSystemContentSlot(UNiagaraComponent* Target, FName SlotId,
-	                                                            const FOnModNiagaraSlotChanged& OnChanged,
-	                                                            const FOnModSlotUpdated& OnChangedSimple);
 
 	UFUNCTION(BlueprintCallable, Category = "Mod|Content Slots",
 	          meta = (DisplayName = "Bind Particle System Content Slot", ReturnDisplayName = "Slot",

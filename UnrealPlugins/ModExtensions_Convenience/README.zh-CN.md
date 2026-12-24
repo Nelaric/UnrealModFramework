@@ -58,7 +58,7 @@ BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Her
 | `Mod::BrushTexture(Avatar)` | `UImage` | `UTexture2D` | **Bind Brush Texture Content Slot** |
 | `Mod::BrushMaterial(HealthBar)` | `UImage` | `UMaterialInterface` | **Bind Brush Material Content Slot** |
 
-动画绑定只操作单节点播放器，不切换动画蓝图模式。按名称绑定的材质在模型变化后重新定位。动态材质中应已声明纹理参数。画刷适配器保留原有布局。插件使用 UMG 和 Niagara，编辑器模块提供蓝图成员选择器。
+动画绑定只操作单节点播放器，不切换动画蓝图模式。按名称绑定的材质在模型变化后重新定位。动态材质中应已声明纹理参数。画刷适配器保留原有布局。插件使用 UMG。只有引擎包含 Niagara 且目标启用它时，才会提供 Niagara 适配器和对应的强类型蓝图节点。编辑器模块提供蓝图成员选择器。
 
 ## Mod 作者的资源约定
 

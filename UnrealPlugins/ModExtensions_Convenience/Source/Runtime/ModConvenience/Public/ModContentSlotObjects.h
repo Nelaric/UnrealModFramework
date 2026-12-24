@@ -10,7 +10,6 @@
 
 class UAnimationAsset;
 class UMaterialInterface;
-class UNiagaraSystem;
 class UParticleSystem;
 class USkeletalMesh;
 class USoundBase;
@@ -300,32 +299,6 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Mod|Content Slots", meta = (DisplayName = "Get Applied"))
 	USoundBase* GetApplied() const;
-};
-
-/// Typed Blueprint access to UNiagaraSystem selections.
-UCLASS(MinimalAPI, BlueprintType, Transient)
-class UModNiagaraContentSlot final : public UModContentSlot
-{
-	GENERATED_BODY()
-
-public:
-	/** @brief Reads the current choice.
-	 * @return The UNiagaraSystem value, or null if unavailable.
-	 */
-	UFUNCTION(BlueprintPure, Category = "Mod|Content Slots", meta = (DisplayName = "Get"))
-	UNiagaraSystem* Get() const;
-
-	/** @brief Reads the captured original.
-	 * @return The UNiagaraSystem value, or null if unavailable.
-	 */
-	UFUNCTION(BlueprintPure, Category = "Mod|Content Slots", meta = (DisplayName = "Get Default"))
-	UNiagaraSystem* GetDefault() const;
-
-	/** @brief Reads the actual target value.
-	 * @return The UNiagaraSystem value, or null if unavailable.
-	 */
-	UFUNCTION(BlueprintPure, Category = "Mod|Content Slots", meta = (DisplayName = "Get Applied"))
-	UNiagaraSystem* GetApplied() const;
 };
 
 /// Typed Blueprint access to UParticleSystem selections.
