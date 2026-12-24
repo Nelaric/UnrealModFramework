@@ -1,194 +1,291 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModContentSlot.h
- * @brief Resolve a typed asset once or bind a field to its World.
+ * @brief Persistent game-thread asset bindings and their shared handles.
  */
 #pragma once
 
 #include "ModConvenienceTypes.h"
 
+#include <concepts>
+#include <functional>
+#include <memory>
+
+/// Type-independent operations shared with the Blueprint bindings.
 namespace Mod::Convenience
 {
-/// A synchronous borrow from a World. Metadata is copied only when requested.
-struct FSelection
+struct FSlotBinding;
+
+/// A writable location with a stable identity independent of its value.
+struct FSlotTarget
 {
-	/// Borrowed for the current World.
-	UObject* Asset = nullptr;
-	/// Empty for game-owned assets.
-	FString ModId;
-	/// Populated only for diagnostic queries.
-	TArray<FString> Candidates;
+	/// Weak component or object. Plain variables use Address instead.
+	TWeakObjectPtr<UObject> Owner;
+	/// Stable storage borrowed from a C++ caller until RemoveBind.
+	const void* Address = nullptr;
+	/// Identifies the property on the owner.
+	FName Property;
+	/// Optional material slot or parameter name.
+	FName Name;
+	/// Optional material element or custom accessor index.
+	int32 Index = INDEX_NONE;
+	/// Returns the actual target value on the game thread.
+	TFunction<UObject*()> Read;
+	/// Applies one selection and reports whether the target accepted it.
+	TFunction<bool(UObject*)> Write;
+	/// Restores additional state such as an inherited material override.
+	TFunction<bool()> Restore;
+	/// Detects a change to the layout of a dependent target.
+	TFunction<bool()> NeedsUpdate;
 };
 
-/** @brief Derives a stable key from an asset's package name, omitting the
- * /Game/ root.
- * @param Asset Game asset whose package supplies the key.
- * @return Package-derived key, or none for a null asset.
- */
-MODCONVENIENCE_API FName AssetId(const UObject* Asset);
-
-/** @brief Selects an authorized, type-compatible asset, or the supplied
- * default.
- * @param Context Live object identifying the calling World.
- * @param Id Logical identifier within the current World.
- * @param Type Expected asset class.
- * @param Default Original value used when no candidate is available.
- * @param bDescribe Include diagnostics for candidate selection.
- * @return Borrowed asset and its provenance, with optional diagnostics.
- */
-MODCONVENIENCE_API FSelection Select(const UObject* Context, FName Id, UClass* Type, UObject* Default,
-                                     bool bDescribe = false);
-} // namespace Mod::Convenience
-
-namespace Mod
-{
-/** @brief A reusable, typed query. Construction never opens or prepares the
- * World.
- * @details Get follows the current selection. The fallback stays alive
- * with this handle. Keep a UE reference to any result retained outside the
- * World.
- * @tparam T Asset class accepted by this query.
- */
-template <class T> class TContentSlot
+/// Shared commands. A handle never keeps an unbound registration alive.
+class MODCONVENIENCE_API FSlotHandle
 {
 public:
-	/// Constructs an empty query.
-	TContentSlot() = default;
-	/** @brief Stores the explicit key and a strong reference to the default.
-	 * @param Context Live object identifying the calling World.
-	 * @param Id Logical identifier within the current World.
-	 * @param Default Original value used when no candidate is available.
+	/** @brief Reads the last selection without resolving it again.
+	 * @return Selected object, original while waiting, or null.
 	 */
-	TContentSlot(const UObject* Context, FName Id, T* Default) : Source(Context), Key(Id), Original(Default)
-	{
-	}
-	/** @brief Derives the key from the default's package.
-	 * @param Context Live object identifying the calling World.
-	 * @param Default Original value used when no candidate is available.
+	UObject* Get() const;
+	/** @brief Reads the asset captured before the first installation.
+	 * @return Original object or null.
 	 */
-	TContentSlot(const UObject* Context, T* Default) : TContentSlot(Context, Convenience::AssetId(Default), Default)
-	{
-	}
+	UObject* GetDefault() const;
+	/** @brief Reads the current value directly from the target.
+	 * @return Applied object or null.
+	 */
+	UObject* GetApplied() const;
+	/** @brief Identifies the active provider.
+	 * @return Mod ID, or empty for a host selection.
+	 */
+	FString GetModId() const;
+	/** @brief Describes the choices from the last resolution.
+	 * @return Candidate descriptions in precedence order.
+	 */
+	TArray<FString> GetCandidates() const;
+	/** @brief Checks registration and target lifetime.
+	 * @return True for a live binding on the game thread.
+	 */
+	bool IsBound() const;
+	/** @brief Checks whether the World has resolved this slot.
+	 * @return True after resolution while the selection is active.
+	 */
+	bool IsReady() const;
+	/** @brief Checks the provenance of the current selection.
+	 * @return True if a Mod supplies the selected asset.
+	 */
+	bool IsOverridden() const;
+	/** @brief Compares the current target with the selected asset.
+	 * @return True if a resolved selection is already applied.
+	 */
+	bool IsApplied() const;
+	/** @brief Writes the current selection without emitting a notification.
+	 * @return False for an invalid handle or rejected write.
+	 */
+	bool Apply() const;
+	/** @brief Restores the original state without ending the binding.
+	 * @return False for an invalid handle or rejected write.
+	 */
+	bool ApplyDefault() const;
+	/** @brief Cancels pending notifications and invalidates every copy.
+	 * @post The target retains its current value.
+	 * @return True only for the first removal of a live binding.
+	 */
+	bool RemoveBind();
 
-	/** @brief Resolves now. Before readiness or after teardown, returns the
-	 * original.
-	 * @return Selected asset or the original when unavailable.
+public:
+	/// Creates an unbound handle.
+	FSlotHandle() = default;
+	/** @brief Borrows a registration owned by its World.
+	 * @param InBinding Registration on the game thread.
 	 */
-	T* Get() const
+	explicit FSlotHandle(const TSharedPtr<FSlotBinding>& InBinding) : Binding(InBinding)
 	{
-		return Cast<T>(Query().Asset);
-	}
-	/** @brief Returns the original even while overridden.
-	 * @return The fallback asset kept by the handle.
-	 */
-	T* GetDefault() const
-	{
-		return Original.Get();
-	}
-	/** @brief True when a Mod supplies the current result.
-	 * @return True when the selected asset came from a Mod.
-	 */
-	bool IsOverridden() const
-	{
-		return !GetModId().IsEmpty();
-	}
-	/** @brief Returns the selected Mod ID, or an empty string.
-	 * @return Selected Mod identifier or an empty string.
-	 */
-	FString GetModId() const
-	{
-		return Query().ModId;
-	}
-	/** @brief Copies candidate descriptions in selection order.
-	 * @return Candidate descriptions ordered by precedence.
-	 */
-	TArray<FString> GetCandidates() const
-	{
-		return Query(true).Candidates;
 	}
 
 private:
-	/** @brief Resolves only against the source object's current World.
-	 * @param bDescribe Include diagnostics for candidate selection.
-	 * @return Result for the current World, including the fallback.
-	 */
-	Convenience::FSelection Query(bool bDescribe = false) const
-	{
-		return Convenience::Select(Source.Get(), Key, T::StaticClass(), Original.Get(), bDescribe);
-	}
-
-	/// Context is never kept alive by this query.
-	TWeakObjectPtr<const UObject> Source;
-	/// Stable logical asset identifier.
-	FName Key;
-	/// Owned fallback for the lifetime of this handle.
-	TStrongObjectPtr<T> Original;
+	/// Expires on replacement, explicit removal or World shutdown.
+	TWeakPtr<FSlotBinding> Binding;
 };
 
-/** @brief One-shot selection. Accepts a T* or TObjectPtr<T>, returns a T*.
- * @tparam Pointer Raw UObject pointer or TObjectPtr field type.
- * @param Context Live object identifying the calling World.
- * @param Id Logical identifier within the current World.
- * @param Default Original value used when no candidate is available.
- * @return Selected asset or the original when unavailable.
- */
-template <class Pointer>
-auto ContentSlot(const UObject* Context, FName Id, Pointer Default) -> Convenience::TAssetClass<Pointer>*
-{
-	using T = Convenience::TAssetClass<Pointer>;
-	return Cast<T>(Convenience::Select(Context, Id, T::StaticClass(), Default).Asset);
-}
+/// A deferred update receives a weak copy of the same binding.
+using FSlotUpdate = TUniqueFunction<void(FSlotHandle)>;
 
-/** @brief Uses the original asset's package path as the logical ID.
- * @tparam Pointer Raw UObject pointer or TObjectPtr field type.
- * @param Context Live object identifying the calling World.
- * @param Default Original value used when no candidate is available.
- * @return Selected asset or the original when unavailable.
+/** @brief Installs a target in its active game World.
+ * @param Target Accessors and identity, moved into the registration.
+ * @param Type Asset class required by the target.
+ * @param Id Logical content key.
+ * @param Update Optional callback taking control of application.
+ * @return Empty on invalid target, key, thread or World.
  */
-template <class Pointer> auto ContentSlot(const UObject* Context, Pointer Default) -> Convenience::TAssetClass<Pointer>*
-{
-	return ContentSlot(Context, Convenience::AssetId(Default), Default);
-}
+MODCONVENIENCE_API FSlotHandle RegisterSlot(FSlotTarget Target, UClass* Type, FName Id, FSlotUpdate Update);
+} // namespace Mod::Convenience
 
-/** @brief Binds a mesh, texture or other asset field for the life of its
- * owner.
- * @details Applies immediately when ready. A later game assignment takes
- * precedence over restoration during unbind.
- * @tparam Owner UObject class owning the field or callback.
- * @tparam Declaring Class declaring the member.
- * @tparam Pointer Raw UObject pointer or TObjectPtr field type.
- * @param Object Live owner of the member.
- * @param Field Pointer to the member on the owning object.
- * @param Id Logical identifier within the current World.
- * @return False if the owner has no live World or the key is empty.
- */
-template <class Owner, class Declaring, class Pointer>
-bool BindContentSlot(Owner* Object, Pointer Declaring::*Field, FName Id)
+/// Public game-side content bindings.
+namespace Mod
 {
-	using T = Convenience::TAssetClass<Pointer>;
-	if (!IsInGameThread() || !IsValid(Object) || !Field)
+/** @brief A copyable handle to one explicitly removable binding.
+ * @tparam T UObject asset type accepted by this slot.
+ */
+template <class T> class TContentSlot : public Convenience::FSlotHandle
+{
+public:
+	/// Creates an empty slot for later assignment.
+	TContentSlot() = default;
+	/** @brief Reads the resolved selection.
+	 * @return Current asset or null if disabled or unbound.
+	 */
+	T* Get() const
 	{
-		return false;
+		return Cast<T>(FSlotHandle::Get());
 	}
-	return Convenience::BindMember(Object, &(Object->*Field), Id,
-	                               [Field, Id](UObject& Live) -> Convenience::FMemberAction
-	                               {
-		                               auto& Value = static_cast<Owner&>(Live).*Field;
-		                               T* Original = Value;
-		                               T* Asset = ContentSlot(&Live, Id, Original);
-		                               if (Asset == Original || !IsValid(&Live))
-		                               {
-			                               return {};
-		                               }
-		                               Value = Asset;
-		                               return [Field, Before = TStrongObjectPtr<T>(Original),
-		                                       Applied = TWeakObjectPtr<T>(Asset)](UObject& Target)
-		                               {
-			                               auto& Current = static_cast<Owner&>(Target).*Field;
-			                               if (Current == Applied.Get())
-			                               {
-				                               Current = Before.Get();
-			                               }
-		                               };
-	                               });
+	/** @brief Reads the original independently of the current selection.
+	 * @return Default asset or null.
+	 */
+	T* GetDefault() const
+	{
+		return Cast<T>(FSlotHandle::GetDefault());
+	}
+	/** @brief Reads the target, including game changes since the last write.
+	 * @return Actual asset or null.
+	 */
+	T* GetApplied() const
+	{
+		return Cast<T>(FSlotHandle::GetApplied());
+	}
+
+public:
+	/** @brief Wraps a registration made for this asset class.
+	 * @param Handle Registration returned by the shared binding service.
+	 */
+	explicit TContentSlot(Convenience::FSlotHandle Handle) : FSlotHandle(MoveTemp(Handle))
+	{
+	}
+};
+
+/** @brief A typed location produced by an adapter.
+ * @tparam T Class returned by the reader and accepted by the writer.
+ */
+template <class T> struct TContentTarget
+{
+	/// Accessors and identity transferred at bind time.
+	Convenience::FSlotTarget Access;
+	/// Resolved at the adapter definition, where the asset is complete.
+	UClass* AssetClass = T::StaticClass();
+};
+
+namespace Convenience
+{
+/** @brief Matches the declared parameters without implicit conversions.
+ * @tparam Fn Decayed callback type.
+ * @tparam Args Permitted parameters of the callback.
+ */
+template <class Fn, class... Args>
+concept CSlotSignature = std::is_convertible_v<Fn, void (*)(Args...)> || requires {
+	static_cast<void (Fn::*)(Args...)>(&Fn::operator());
+} || requires { static_cast<void (Fn::*)(Args...) const>(&Fn::operator()); };
+} // namespace Convenience
+
+/** @brief Accepts a void callback with exactly one supported call form.
+ * @tparam Callback Function, lambda or null for automatic application.
+ * @tparam T Selected asset class.
+ */
+template <class Callback, class T>
+concept CContentSlotCallback =
+    std::same_as<Callback, std::nullptr_t> ||
+    ((std::invocable<Callback&> != std::invocable<Callback&, TContentSlot<T>>) &&
+     !std::invocable<Callback&, TContentSlot<T>, TContentSlot<T>> &&
+     (Convenience::CSlotSignature<Callback> || Convenience::CSlotSignature<Callback, TContentSlot<T>> ||
+      Convenience::CSlotSignature<Callback, const TContentSlot<T>&>));
+
+/** @brief Binds a writable adapter and captures its original resource.
+ * @tparam T Asset class inferred from the adapter.
+ * @tparam Callback Optional nullary or slot-taking function.
+ * @param Target Typed accessors returned by a content adapter.
+ * @param Id Public slot key such as Body/Hero.
+ * @param OnChanged Deferred game-thread handler. Omit to apply directly.
+ * @return Shared handle, empty if registration failed.
+ * @pre Keep callback captures valid through RemoveBind.
+ */
+template <class T, class Callback = std::nullptr_t>
+    requires CContentSlotCallback<Callback, T>
+[[nodiscard]] TContentSlot<T> BindContentSlot(TContentTarget<T> Target, FName Id, Callback OnChanged = nullptr)
+{
+	Convenience::FSlotUpdate Update;
+	if constexpr (!std::same_as<Callback, std::nullptr_t>)
+	{
+		if constexpr (std::is_pointer_v<Callback>)
+		{
+			if (!OnChanged)
+			{
+				return BindContentSlot(MoveTemp(Target), Id);
+			}
+		}
+		Update = [Fn = MoveTemp(OnChanged)](Convenience::FSlotHandle Handle) mutable
+		{
+			if constexpr (std::invocable<Callback&>)
+			{
+				std::invoke(Fn);
+			}
+			else
+			{
+				std::invoke(Fn, TContentSlot<T>(MoveTemp(Handle)));
+			}
+		};
+	}
+	return TContentSlot<T>(Convenience::RegisterSlot(MoveTemp(Target.Access), Target.AssetClass, Id, MoveTemp(Update)));
+}
+
+namespace Convenience
+{
+/** @brief Borrows the location of an asset pointer, even if it is null.
+ * @tparam T Asset type.
+ * @tparam Pointer Raw pointer or TObjectPtr.
+ * @param Value Storage guaranteed stable by the caller.
+ * @return A direct assignment adapter.
+ */
+template <class T, class Pointer> TContentTarget<T> VariableTarget(Pointer& Value)
+{
+	FSlotTarget Target;
+	Target.Address = std::addressof(Value);
+	Target.Read = [&Value]() -> UObject* { return Value; };
+	Target.Write = [&Value](UObject* Asset)
+	{
+		Value = Cast<T>(Asset);
+		return true;
+	};
+	return {MoveTemp(Target)};
+}
+} // namespace Convenience
+
+/** @brief Binds a native pointer by reference in the current play World.
+ * @tparam T Asset type.
+ * @tparam Callback Optional change handler.
+ * @param Target Writable asset pointer.
+ * @param Id Public content key.
+ * @param OnChanged Deferred update, or null for automatic writes.
+ * @pre Call RemoveBind before moving or destroying the variable.
+ * @return Shared handle, empty when no play World can be determined.
+ */
+template <class T, class Callback = std::nullptr_t>
+    requires CContentSlotCallback<Callback, T>
+[[nodiscard]] TContentSlot<T> BindContentSlot(T*& Target, FName Id, Callback OnChanged = nullptr)
+{
+	return BindContentSlot(Convenience::VariableTarget<T>(Target), Id, MoveTemp(OnChanged));
+}
+
+/** @brief Binds a reflected asset pointer by reference.
+ * @tparam T Asset type.
+ * @tparam Callback Optional change handler.
+ * @param Target Writable asset pointer.
+ * @param Id Public content key.
+ * @param OnChanged Deferred update, or null for automatic writes.
+ * @pre Call RemoveBind before moving or destroying the variable.
+ * @return Shared handle, empty when no play World can be determined.
+ */
+template <class T, class Callback = std::nullptr_t>
+    requires CContentSlotCallback<Callback, T>
+[[nodiscard]] TContentSlot<T> BindContentSlot(TObjectPtr<T>& Target, FName Id, Callback OnChanged = nullptr)
+{
+	return BindContentSlot(Convenience::VariableTarget<T>(Target), Id, MoveTemp(OnChanged));
 }
 } // namespace Mod

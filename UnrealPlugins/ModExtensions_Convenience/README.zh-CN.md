@@ -4,27 +4,61 @@
 
 # ModExtensions_Convenience
 
-游戏创建对象时就能用 `ModExtensions_Convenience` 选择资源或绑定成员。这个可选插件只在游戏运行时工作，无需增加源码扫描步骤，也不会向作者 SDK 添加接口。
+游戏创建对象时就能用 `ModExtensions_Convenience` 选择资源或绑定成员。这个可选插件提供 C++ 和蓝图内容绑定，无需增加源码扫描步骤，也不会向作者 SDK 添加接口。
 
 [游戏侧接入](../../Docs/GameDeveloperGuide.zh-CN.md#运行时绑定) · [作者资源约定](#mod-作者的资源约定) · [场景](#场景和数据) · [服务](#服务与对象) · [存档](#存档) · [联机](#联机)
 
 在游戏工程中同时启用 `ModFramework` 和 `ModExtensions_Convenience`。只在游戏 `.cpp` 中调用时，在模块的 `.Build.cs` 中加入 `PrivateDependencyModuleNames.Add("ModConvenience");`，再包含 `ModConvenience.h`。示例中的类和成员由游戏定义。
 
-在游戏线程使用存活对象作为上下文。可以在 World 准备前后登记绑定，也可以在运行中创建、移除对象。一次读取只返回当时的结果。持续绑定会在 World 就绪时应用，在解绑或 World 关闭时撤销。不同 World（包括并行 PIE）各自管理内容、锚点和服务。
-
 ## 内容槽
 
-`DefaultMesh` 保存原版资源。绑定前先将 `BodyMesh` 初始化为原版资源。每行都是一种独立用法。
+在游戏线程中绑定一次，World 就绪前后均可。在角色类中声明 `Mod::TContentSlot<USkeletalMesh> BodyMeshSlot;`，包含 `ModConvenience.h` 和对应的 UE 类型头文件。在公共头文件中公开槽位时，将 `ModConvenience` 加入模块的公共依赖。
 
-| 目标 | 游戏侧 C++ |
-| --- | --- |
-| 指定公开名称，查询一次 | `BodyMesh = Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh);` |
-| 从默认资源的包路径推导名称 | `BodyMesh = Mod::ContentSlot(this, DefaultMesh);` |
-| 将当前选择应用到角色 | `GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));` |
-| 让当前实例的成员在 World 就绪时自动更新 | `Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));` |
-| 解除绑定 | `Mod::UnbindContent(this, &ThisClass::BodyMesh);` |
+~~~cpp
+// 在 BeginPlay 中绑定。每个目标只需绑定一次。
+BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"));
 
-成员绑定支持 `T*` 和 `TObjectPtr<T>`。它会写回字段。需要通知组件刷新时，游戏仍应在使用资源的地方调用组件的 Setter。未就绪、没有候选、最高优先级并列或类型不匹配时保留原资源。若已有同名核心槽的决议，优先采用它，包括禁用结果。可以通过 `Mod::TContentSlot<USkeletalMesh> Body(this, TEXT("Body/Hero"), DefaultMesh);` 查询 `Get()`、`GetDefault()`、`GetCandidates()`、`GetModId()` 和 `IsOverridden()`。
+// 在 EndPlay 中停止更新，保留当前值。
+BodyMeshSlot.RemoveBind();
+~~~
+
+绑定时自动保存原版资源。省略回调时自动应用，提供回调时由游戏决定何时应用。缺少候选、类型不匹配或最高优先级并列时回退到原版资源。核心槽明确禁用时选中空值。挂载的包需要先进入当前 World 的有效选择，原本要求重启的会话变更仍需重启。
+
+### 变量和回调
+
+可以直接绑定地址稳定的 `USkeletalMesh*` 或 `TObjectPtr<USkeletalMesh>` 成员。普通变量使用 UE 当前游戏 World，无法确定时绑定失败。在变量移动、销毁或回调捕获对象失效前调用 `RemoveBind()`。需要触发组件 Setter 时选用对应的适配器。以下每行是一种独立用法。
+
+~~~cpp
+BodyMeshSlot = Mod::BindContentSlot(BodyMesh, TEXT("Body/Hero"));
+BodyMeshSlot = Mod::BindContentSlot<USkeletalMesh>(BodyMesh, TEXT("Body/Hero"), [this] { RefreshPreview(); });
+BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"),
+    [this](auto Slot) { Preview(Slot.Get()); });
+~~~
+
+首次回调安排在绑定返回后的 World 更新中，届时可以使用已赋值的句柄。选中的资源、提供者或版本变化时触发通知，派发前的多次变化会合并。用 `Get()` 获取选中资源，`GetApplied()` 读取目标实际值，`GetDefault()` 获取原版资源。确认预览用 `Apply()`。要恢复原版再解绑，先调用 `ApplyDefault()`，再调用 `RemoveBind()`。首次解绑后所有副本同时失效，尚未派发的回调取消。重复绑定同一目标会替换旧绑定。销毁句柄不会自动解绑，请保存返回值。
+
+用 `IsBound()`、`IsReady()`、`IsOverridden()` 和 `IsApplied()` 查询状态，`GetModId()` 和 `GetCandidates()` 查询来源。自定义 UObject 属性可以传入 `Mod::Property(Object, &UInventory::GetIcon, &UInventory::SetIcon)`。读取函数返回资源指针，写入函数接收原始指针，返回 void 或表示成功与否的布尔值。
+
+### 蓝图与 C++ 目标
+
+在 **Begin Play** 或 **Construct** 中绑定目标，保存返回的 **Slot**。两个事件都不连接时自动应用。连接 **On Changed** 可接收带类型的槽位，展开高级引脚可使用无参事件 **On Changed Simple**。同时连接两者会导致绑定失败。用 **Get** 预览，用 **Apply** 确认。在 **End Play** 或 **Destruct** 中对槽位调用 **Remove Bind**。**Bind Content Variable** 可以从下拉框选择当前蓝图的可写对象成员，返回对象槽位。绑定失败时返回空对象。
+
+| C++ 目标 | 目标类型 | 资产类型 | 蓝图节点 |
+| --- | --- | --- | --- |
+| `Mod::SkeletalMesh(GetMesh())` | `USkeletalMeshComponent` | `USkeletalMesh` | **Bind Skeletal Mesh Content Slot** |
+| `Mod::StaticMesh(Weapon)` | `UStaticMeshComponent` | `UStaticMesh` | **Bind Static Mesh Content Slot** |
+| `Mod::Animation(DisplayMesh)` | `USkeletalMeshComponent` | `UAnimationAsset` | **Bind Animation Content Slot** |
+| `Mod::Material(GetMesh(), 0)` | `UMeshComponent` | `UMaterialInterface` | **Bind Material Content Slot** |
+| `Mod::MaterialByName(GetMesh(), TEXT("Armor"))` | `UMeshComponent` | `UMaterialInterface` | **Bind Material by Name Content Slot** |
+| `Mod::DecalMaterial(Decal)` | `UDecalComponent` | `UMaterialInterface` | **Bind Decal Material Content Slot** |
+| `Mod::TextureParameter(MID, TEXT("BaseColor"))` | `UMaterialInstanceDynamic` | `UTexture` | **Bind Texture Parameter Content Slot** |
+| `Mod::Sound(Audio)` | `UAudioComponent` | `USoundBase` | **Bind Sound Content Slot** |
+| `Mod::NiagaraSystem(Trail)` | `UNiagaraComponent` | `UNiagaraSystem` | **Bind Niagara System Content Slot** |
+| `Mod::ParticleSystem(Emitter)` | `UParticleSystemComponent` | `UParticleSystem` | **Bind Particle System Content Slot** |
+| `Mod::BrushTexture(Avatar)` | `UImage` | `UTexture2D` | **Bind Brush Texture Content Slot** |
+| `Mod::BrushMaterial(HealthBar)` | `UImage` | `UMaterialInterface` | **Bind Brush Material Content Slot** |
+
+动画绑定只操作单节点播放器，不切换动画蓝图模式。按名称绑定的材质在模型变化后重新定位。动态材质中应已声明纹理参数。画刷适配器保留原有布局。插件使用 UMG 和 Niagara，编辑器模块提供蓝图成员选择器。
 
 ## Mod 作者的资源约定
 
@@ -32,8 +66,8 @@
 
 | 游戏调用 | 作者工程中的资产 | 需要声明的权限 |
 |---|---|---|
-| `ContentSlot(this, TEXT("Body/Hero"), DefaultMesh)` | `Content/UMF/Slots/Body/Hero.uasset` | `Content.Body` |
-| `ContentSlot(this, DefaultMesh)`，原资源为 `/Game/Heroes/Quinn.Quinn` | `Content/UMF/Slots/Heroes/Quinn.uasset` | `Content.Heroes` |
+| `BindContentSlot(BodyMesh, TEXT("Body/Hero"))` | `Content/UMF/Slots/Body/Hero.uasset` | `Content.Body` |
+| `BindContentSlot(BodyMesh, TEXT("Heroes/Quinn"))` | `Content/UMF/Slots/Heroes/Quinn.uasset` | `Content.Heroes` |
 | `SpawnAnchor(Point, TEXT("Village/Merchant"))` | `Content/UMF/Spawn/Village/Merchant.uasset`，Actor 蓝图 | `Patch.Village.Merchant` |
 | `AttachAnchor(Point, TEXT("Weapon"))` | `Content/UMF/Attach/Weapon.uasset`，场景组件蓝图 | `Patch.Weapon` |
 | `ExtendData(this, TEXT("Recipes"), Recipes)` | `Content/UMF/Data/Recipes/Soup.uasset`，数据资产 | `Patch.Recipes` |

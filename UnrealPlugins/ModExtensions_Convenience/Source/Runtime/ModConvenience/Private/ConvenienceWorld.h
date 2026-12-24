@@ -13,6 +13,8 @@ class UModExtensionSubsystem;
 
 namespace Mod::Convenience
 {
+struct FSlotBinding;
+
 struct FCandidate
 {
 	FString ModId;
@@ -88,6 +90,9 @@ struct FWorldState
 {
 	TWeakObjectPtr<UWorld> World;
 	FString GameplayDigest;
+	FString ContentDigest;
+	TMap<FString, FString> Revisions;
+	TArray<TSharedPtr<FSlotBinding>> Slots;
 	TMap<FName, TArray<FCandidate>> Index;
 	TMap<FName, TStrongObjectPtr<UObject>> Assets;
 	TSet<FName> Loading;
@@ -102,12 +107,20 @@ struct FWorldState
 	bool bReady = false;
 	bool bClosed = false;
 	bool bUpdating = false;
+	bool bCatalogDirty = false;
+	bool bDispatchingSlots = false;
 
 	void Refresh();
 	void Tick();
 	void Close();
 	void RemoveLevel(ULevel* Level);
 	void Catalog(UModExtensionSubsystem& Extensions);
+	/// Resolves a snapshot after the active content selection changes.
+	void ResolveSlots();
+	/// Dispatches only updates queued before this pass.
+	void TickSlots();
+	/// Invalidates outstanding handles without writing to dying targets.
+	void CloseSlots();
 	void UpdateServices();
 	UObject* Load(FName Package, bool bClass);
 };

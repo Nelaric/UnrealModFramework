@@ -209,21 +209,19 @@ For a character that can spawn or respawn during play, use the optional [ModExte
 
 1. Copy `UnrealPlugins/ModExtensions_Convenience/` from the matching checkout into `<Game>/Plugins/` alongside `ModFramework/`. Enable `ModExtensions_Convenience` in the game project.
 2. For calls made only in a `.cpp` file, add `PrivateDependencyModuleNames.Add("ModConvenience");` in the game module's `.Build.cs`. Use a public dependency if public headers expose its types.
-3. Include `ModConvenience.h` in the implementation file. Call on the Game Thread with a live World context.
+3. Include `ModConvenience.h` and the UE headers for your asset types. Store `Mod::TContentSlot<USkeletalMesh> BodyMeshSlot;` on the character.
 
-Suppose `DefaultMesh` holds the game's original skeletal mesh. When a character in a ready World chooses its visible mesh, it can use one expression.
-
-~~~cpp
-GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));
-~~~
-
-This lookup returns the current selection. Before readiness it returns `DefaultMesh`. To receive a later selection, initialize a `TObjectPtr<USkeletalMesh> BodyMesh` field to the original mesh and bind it once per character.
+Bind once per character on the game thread. The binding captures the current mesh and applies the authorized selection when the World is ready. The game owns skeleton compatibility and animation setup.
 
 ~~~cpp
-Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));
+// BeginPlay
+BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"));
+
+// EndPlay
+BodyMeshSlot.RemoveBind();
 ~~~
 
-The binding updates the field. Apply `BodyMesh` to the component when the game refreshes the outfit. The game still owns skeleton compatibility and animation setup. Use `Mod::UnbindContent(this, &ThisClass::BodyMesh)` to stop following the selection.
+In Blueprints use **Bind Skeletal Mesh Content Slot** with the mesh component as **Target** and `Body/Hero` as **Slot ID**. Store the returned slot and call **Remove Bind** on it during **End Play**. See [adapters and callbacks](../UnrealPlugins/ModExtensions_Convenience/README.md#content-slots).
 
 Give authors the key `Body/Hero`, the expected mesh type and the rig requirements. The package needs the cooked asset at `Content/UMF/Slots/Body/Hero.uasset` in the author project and the `Content.Body` grant. The [author example](../UnrealPlugins/ModExtensions_Convenience/README.md#author-asset-convention) shows how to include the asset in the build. Keep this dynamic entry out of the core `content` array. An existing core decision for the same key takes precedence.
 
