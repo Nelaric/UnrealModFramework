@@ -117,7 +117,9 @@ class TestContext:
         if plugin_root is not None:
             # The isolated Blueprint authoring fixture installs the core plugin alone.
             descriptor["Plugins"] = [
-                item for item in descriptor["Plugins"] if item["Name"] != "ModExtensions_Distribution"
+                item
+                for item in descriptor["Plugins"]
+                if item["Name"] not in {"ModExtensions_Distribution", "ModExtensions_Convenience"}
             ]
         descriptor["AdditionalPluginDirectories"] = [search.resolve(strict=True).as_posix()]
         (destination / self.project.name).write_text(json.dumps(descriptor), encoding="utf-8")
