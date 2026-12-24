@@ -4,27 +4,61 @@ English | [简体中文](README.zh-CN.md)
 
 # ModExtensions_Convenience
 
-Use `ModExtensions_Convenience` to select an asset or bind an object as soon as the game creates it. The plugin is optional and runs entirely in the game. It adds no source scan or author SDK APIs.
+Use `ModExtensions_Convenience` to select an asset or bind an object as soon as the game creates it. The optional plugin exposes content bindings in C++ and Blueprints. It adds no source scan or author SDK APIs.
 
 [Game setup](../../Docs/GameDeveloperGuide.md#runtime-bindings) · [Author assets](#author-asset-convention) · [Patches](#patches-and-data) · [Services](#services-and-objects) · [Saves](#saves) · [Networking](#networking)
 
 Enable `ModExtensions_Convenience` alongside `ModFramework`. For calls in a game `.cpp`, add `PrivateDependencyModuleNames.Add("ModConvenience");` to the module's `.Build.cs` and include `ModConvenience.h`. The examples use game-defined fields and classes.
 
-Call on the game thread with a live World context. Register a binding before or after the World becomes ready. A one-shot lookup sees the current selection. A member binding waits for readiness, applies the selection and reverses its own changes on removal or World shutdown. PIE Worlds are independent.
-
 ## Content slots
 
-Choose one of these calls for each use. `DefaultMesh` holds the original asset. Initialize `BodyMesh` to that asset before binding it.
+On the game thread, bind once before or after the World is ready. Declare `Mod::TContentSlot<USkeletalMesh> BodyMeshSlot;` on the character. Include `ModConvenience.h` and the corresponding UE type headers. A public header that exposes the slot requires a public dependency on `ModConvenience`.
 
-| Goal | Game C++ |
-| --- | --- |
-| Query once with a public key | `BodyMesh = Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh);` |
-| Derive the key from the default asset's package | `BodyMesh = Mod::ContentSlot(this, DefaultMesh);` |
-| Apply the current choice to a character | `GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));` |
-| Follow the choice on this instance, even before readiness | `Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));` |
-| Stop following it | `Mod::UnbindContent(this, &ThisClass::BodyMesh);` |
+~~~cpp
+// BeginPlay. Use one binding per target.
+BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"));
 
-Bindings support raw pointers and `TObjectPtr<T>`. Assigning a field does not invoke a component setter. Resolution keeps the original asset while pending, missing, incompatible or tied at the best profile rank. Existing core decisions, including disable, take precedence. For repeated queries use `Mod::TContentSlot<USkeletalMesh> Body(this, TEXT("Body/Hero"), DefaultMesh);` with `Get()`, `GetDefault()`, `GetCandidates()`, `GetModId()` and `IsOverridden()`.
+// EndPlay. Leave the current value in place and stop updates.
+BodyMeshSlot.RemoveBind();
+~~~
+
+The binding captures the original asset. The selected asset is applied automatically unless a callback takes control. A missing, incompatible or tied selection falls back to the original. An explicit core disable selects null. A mounted package must first enter the active World selection. Session changes that require a restart still require it.
+
+### Variables and callbacks
+
+Bind a stable `USkeletalMesh*` or `TObjectPtr<USkeletalMesh>` field directly. A plain variable uses the current play World. Binding fails when UE cannot identify it. Call `RemoveBind()` before the variable moves, goes out of scope or any callback capture expires. Use a component adapter when the engine must run a setter. Each example is a separate alternative.
+
+~~~cpp
+BodyMeshSlot = Mod::BindContentSlot(BodyMesh, TEXT("Body/Hero"));
+BodyMeshSlot = Mod::BindContentSlot<USkeletalMesh>(BodyMesh, TEXT("Body/Hero"), [this] { RefreshPreview(); });
+BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"),
+    [this](auto Slot) { Preview(Slot.Get()); });
+~~~
+
+The first callback runs on a subsequent World tick, after the handle has been assigned. Updates to the effective asset, provider or revision are coalesced before delivery. `Get()` reads the selection, `GetApplied()` reads the target and `GetDefault()` reads the original. To accept the preview call `Apply()`. To restore before removing call `ApplyDefault()`, then `RemoveBind()`. The first removal invalidates all copies and cancels queued events. Rebinding the same target replaces its registration. Keep the handle, since dropping it does not unsubscribe.
+
+Use `IsBound()`, `IsReady()`, `IsOverridden()` and `IsApplied()` to inspect state. `GetModId()` and `GetCandidates()` report provenance. For a custom UObject property, pass `Mod::Property(Object, &UInventory::GetIcon, &UInventory::SetIcon)` as the target. The getter reads a pointer and the setter takes a raw asset pointer. A setter may return void or a success flag.
+
+### Blueprint and C++ targets
+
+On **Begin Play** or **Construct**, bind the target and store the returned **Slot**. Leave both events disconnected to apply automatically. Connect **On Changed** to receive the typed slot, or expand **On Changed Simple** for a no-argument event. Connecting both rejects registration. Use **Get** to preview and **Apply** to accept. On **End Play** or **Destruct**, call **Remove Bind** on the slot. **Bind Content Variable** selects a writable object member of the calling Blueprint and returns an object slot. Check for a null result on failure.
+
+| C++ target | Receiver | Asset | Blueprint node |
+| --- | --- | --- | --- |
+| `Mod::SkeletalMesh(GetMesh())` | `USkeletalMeshComponent` | `USkeletalMesh` | **Bind Skeletal Mesh Content Slot** |
+| `Mod::StaticMesh(Weapon)` | `UStaticMeshComponent` | `UStaticMesh` | **Bind Static Mesh Content Slot** |
+| `Mod::Animation(DisplayMesh)` | `USkeletalMeshComponent` | `UAnimationAsset` | **Bind Animation Content Slot** |
+| `Mod::Material(GetMesh(), 0)` | `UMeshComponent` | `UMaterialInterface` | **Bind Material Content Slot** |
+| `Mod::MaterialByName(GetMesh(), TEXT("Armor"))` | `UMeshComponent` | `UMaterialInterface` | **Bind Material by Name Content Slot** |
+| `Mod::DecalMaterial(Decal)` | `UDecalComponent` | `UMaterialInterface` | **Bind Decal Material Content Slot** |
+| `Mod::TextureParameter(MID, TEXT("BaseColor"))` | `UMaterialInstanceDynamic` | `UTexture` | **Bind Texture Parameter Content Slot** |
+| `Mod::Sound(Audio)` | `UAudioComponent` | `USoundBase` | **Bind Sound Content Slot** |
+| `Mod::NiagaraSystem(Trail)` | `UNiagaraComponent` | `UNiagaraSystem` | **Bind Niagara System Content Slot** |
+| `Mod::ParticleSystem(Emitter)` | `UParticleSystemComponent` | `UParticleSystem` | **Bind Particle System Content Slot** |
+| `Mod::BrushTexture(Avatar)` | `UImage` | `UTexture2D` | **Bind Brush Texture Content Slot** |
+| `Mod::BrushMaterial(HealthBar)` | `UImage` | `UMaterialInterface` | **Bind Brush Material Content Slot** |
+
+Animation requires a single-node player and leaves animation blueprints alone. Named material bindings resolve the slot again when a mesh changes. A dynamic material must already declare the texture parameter. Brush adapters preserve brush layout. The plugin uses UMG and Niagara. Its editor module supplies the Blueprint member picker.
 
 ## Author asset convention
 
@@ -32,8 +66,8 @@ Use the game team's public key and asset type. For `Slots` the first key segment
 
 | Game call | Author asset | Required grant |
 |---|---|---|
-| `ContentSlot(this, TEXT("Body/Hero"), DefaultMesh)` | `Content/UMF/Slots/Body/Hero.uasset` | `Content.Body` |
-| `ContentSlot(this, DefaultMesh)` for `/Game/Heroes/Quinn.Quinn` | `Content/UMF/Slots/Heroes/Quinn.uasset` | `Content.Heroes` |
+| `BindContentSlot(BodyMesh, TEXT("Body/Hero"))` | `Content/UMF/Slots/Body/Hero.uasset` | `Content.Body` |
+| `BindContentSlot(BodyMesh, TEXT("Heroes/Quinn"))` | `Content/UMF/Slots/Heroes/Quinn.uasset` | `Content.Heroes` |
 | `SpawnAnchor(Point, TEXT("Village/Merchant"))` | Actor Blueprint at `Content/UMF/Spawn/Village/Merchant.uasset` | `Patch.Village.Merchant` |
 | `AttachAnchor(Point, TEXT("Weapon"))` | Scene component Blueprint at `Content/UMF/Attach/Weapon.uasset` | `Patch.Weapon` |
 | `ExtendData(this, TEXT("Recipes"), Recipes)` | Data asset at `Content/UMF/Data/Recipes/Soup.uasset` | `Patch.Recipes` |

@@ -86,8 +86,7 @@ MODCONVENIENCE_API bool UnbindMember(UObject* Owner, const void* Member);
 
 namespace Mod
 {
-/** @brief Stops a persistent resource or data binding. The owner must still
- * be live.
+/** @brief Stops a BindData subscription on a live owner.
  * @tparam Owner UObject class owning the field or callback.
  * @tparam Declaring Class declaring the member.
  * @tparam Value Type of the bound field.

@@ -209,21 +209,19 @@ bool LoadSelectedMod(const FString& Path, const Mod::Loader::FLoadPolicy& Policy
 
 1. 从匹配版本的仓库里把 `UnrealPlugins/ModExtensions_Convenience/` 复制到 `<游戏>/Plugins/`，与 `ModFramework/` 并排放置。在游戏工程中启用 `ModExtensions_Convenience`。
 2. 只在 `.cpp` 中使用时，在游戏模块的 `.Build.cs` 中加入 `PrivateDependencyModuleNames.Add("ModConvenience");`。如果公开头文件暴露了插件类型，则使用公开依赖。
-3. 在实现文件中包含 `ModConvenience.h`，在游戏线程用属于当前 World 的存活对象调用接口。
+3. 包含 `ModConvenience.h` 和对应的 UE 类型头文件。在角色类中保存 `Mod::TContentSlot<USkeletalMesh> BodyMeshSlot;`。
 
-假设 `DefaultMesh` 保存原版骨骼网格。World 就绪后，角色选择外观时可以直接写一行。
-
-~~~cpp
-GetMesh()->SetSkeletalMesh(Mod::ContentSlot(this, TEXT("Body/Hero"), DefaultMesh));
-~~~
-
-这次查询只返回调用时的结果。如果 World 尚未就绪，返回值为 `DefaultMesh`。要让稍后选中的模型自动写回，请将 `TObjectPtr<USkeletalMesh> BodyMesh` 成员初始化为原版网格，再给每个角色实例绑定一次。
+在游戏线程中为每个角色绑定一次。框架捕获当前模型作为默认值，当前 World 就绪后应用获准的替换模型。游戏负责骨架兼容性和动画设置。
 
 ~~~cpp
-Mod::BindContentSlot(this, &ThisClass::BodyMesh, TEXT("Body/Hero"));
+// BeginPlay
+BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"));
+
+// EndPlay
+BodyMeshSlot.RemoveBind();
 ~~~
 
-绑定会更新成员值。游戏刷新外观时仍需把 `BodyMesh` 应用到组件上，并负责骨架兼容性和动画设置。要停止跟随选择，调用 `Mod::UnbindContent(this, &ThisClass::BodyMesh)`。
+蓝图使用 **Bind Skeletal Mesh Content Slot**，将 Mesh 组件接到 **Target**，将 **Slot ID** 设为 `Body/Hero` 并保存返回的槽位。在 **End Play** 中对该槽位调用 **Remove Bind**。参阅[适配器和回调](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#内容槽)。
 
 向作者公布 `Body/Hero`、网格类型和骨架要求。作者需要将工程中的 `Content/UMF/Slots/Body/Hero.uasset` 打进包，并声明 `Content.Body` 权限。[作者示例](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#mod-作者的资源约定)说明如何让打包器收集到该模型。这个动态条目无需再写进核心的 `content` 数组。若同名核心槽已有决议，优先使用核心结果。
 

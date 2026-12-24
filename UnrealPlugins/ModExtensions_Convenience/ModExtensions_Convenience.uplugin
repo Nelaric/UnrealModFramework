@@ -10,11 +10,20 @@
 	"IsBetaVersion": true,
 	"Plugins": [
 		{
+			"Name": "Niagara",
+			"Enabled": true
+		},
+		{
 			"Name": "ModFramework",
 			"Enabled": true
 		}
 	],
 	"Modules": [
+		{
+			"Name": "ModConvenienceEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		},
 		{
 			"Name": "ModConvenience",
 			"Type": "Runtime",
