@@ -1,0 +1,1765 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModDistributionPropertyNames
+msgid ""
+msgstr ""
+"Project-Id-Version: ModDistributionPropertyNames\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus"
+msgid "EMod Management Status"
+msgstr "Mod 管理状态"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.Busy"
+msgid "Busy"
+msgstr "忙碌"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.Conflict"
+msgid "Conflict"
+msgstr "冲突"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.Disabled"
+msgid "Disabled"
+msgstr "禁用"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.InvalidInput"
+msgid "Invalid Input"
+msgstr "输入无效"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.InvalidPlan"
+msgid "Invalid Plan"
+msgstr "方案无效"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.NotFound"
+msgid "Not Found"
+msgstr "未找到"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.PendingRestart"
+msgid "Pending Restart"
+msgstr "待重启"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.RuntimeError"
+msgid "Runtime Error"
+msgstr "运行时错误"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.StorageError"
+msgid "Storage Error"
+msgstr "存储错误"
+
+msgctxt "UObjectDisplayNames,EModManagementStatus.Success"
+msgid "Success"
+msgstr "成功"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue"
+msgid "EMod Multiplayer Issue"
+msgstr "Mod 联机问题"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue.Extra"
+msgid "Extra"
+msgstr "额外安装"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue.Inactive"
+msgid "Inactive"
+msgstr "未激活"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue.LegacyMissing"
+msgid "Legacy Missing"
+msgstr "旧版存档缺失"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue.Missing"
+msgid "Missing"
+msgstr "缺失"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue.PendingRestart"
+msgid "Pending Restart"
+msgstr "待重启"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue.VersionLocked"
+msgid "Version Locked"
+msgstr "版本已锁定"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerIssue.VersionMismatch"
+msgid "Version Mismatch"
+msgstr "版本不匹配"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRequirement"
+msgid "EMod Multiplayer Requirement"
+msgstr "Mod 联机要求"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRequirement.ClientOnly"
+msgid "Client Only"
+msgstr "仅客户端"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRequirement.Optional"
+msgid "Optional"
+msgstr "可选"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRequirement.Required"
+msgid "Required"
+msgstr "必需"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRequirement.ServerOnly"
+msgid "Server Only"
+msgstr "仅服务器"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRole"
+msgid "EMod Multiplayer Role"
+msgstr "Mod 联机角色"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRole.Client"
+msgid "Client"
+msgstr "客户端"
+
+msgctxt "UObjectDisplayNames,EModMultiplayerRole.Server"
+msgid "Server"
+msgstr "服务器"
+
+msgctxt "UObjectDisplayNames,EModProviderLoginMode"
+msgid "EMod Provider Login Mode"
+msgstr "Mod 平台登录模式"
+
+msgctxt "UObjectDisplayNames,EModProviderLoginMode.Anonymous"
+msgid "Anonymous"
+msgstr "匿名"
+
+msgctxt "UObjectDisplayNames,EModProviderLoginMode.Auto"
+msgid "Auto"
+msgstr "自动"
+
+msgctxt "UObjectDisplayNames,EModProviderLoginMode.Explicit"
+msgid "Explicit"
+msgstr "显式登录"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation"
+msgid "EMod Provider Operation"
+msgstr "Mod 平台操作"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.CheckConnection"
+msgid "Check Connection"
+msgstr "检查连接"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Details"
+msgid "Details"
+msgstr "详情"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Download"
+msgid "Download"
+msgstr "下载"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Publish"
+msgid "Publish"
+msgstr "发布"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Search"
+msgid "Search"
+msgstr "搜索"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Statistics"
+msgid "Statistics"
+msgstr "统计信息"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Subscribe"
+msgid "Subscribe"
+msgstr "订阅"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Subscriptions"
+msgid "Subscriptions"
+msgstr "订阅列表"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Unsubscribe"
+msgid "Unsubscribe"
+msgstr "取消订阅"
+
+msgctxt "UObjectDisplayNames,EModProviderOperation.Versions"
+msgid "Versions"
+msgstr "版本列表"
+
+msgctxt "UObjectDisplayNames,EModPublishMode"
+msgid "EMod Publish Mode"
+msgstr "Mod 发布模式"
+
+msgctxt "UObjectDisplayNames,EModPublishMode.Publish"
+msgid "Publish"
+msgstr "发布"
+
+msgctxt "UObjectDisplayNames,EModPublishMode.RetryFailed"
+msgid "Retry Failed"
+msgstr "重试失败项"
+
+msgctxt "UObjectDisplayNames,EModSdkAction"
+msgid "EMod Sdk Action"
+msgstr "Mod SDK 操作"
+
+msgctxt "UObjectDisplayNames,EModSdkAction.Check"
+msgid "Check"
+msgstr "检查"
+
+msgctxt "UObjectDisplayNames,EModSdkAction.Download"
+msgid "Download"
+msgstr "下载"
+
+msgctxt "UObjectDisplayNames,EModSdkAction.Lock"
+msgid "Lock"
+msgstr "锁定"
+
+msgctxt "UObjectDisplayNames,EModSdkAction.Publish"
+msgid "Publish"
+msgstr "发布"
+
+msgctxt "UObjectDisplayNames,EModSdkAction.Update"
+msgid "Update"
+msgstr "更新"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation"
+msgid "EMod Update Operation"
+msgstr "Mod 更新操作"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.CheckForUpdates"
+msgid "Check for Updates"
+msgstr "检查更新"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.InstallAndSubscribe"
+msgid "Install and Subscribe"
+msgstr "安装并订阅"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.InstallSubscription"
+msgid "Install Subscription"
+msgstr "安装订阅项"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.Subscribe"
+msgid "Subscribe"
+msgstr "订阅"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.SyncSubscriptions"
+msgid "Sync Subscriptions"
+msgstr "同步订阅"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.Unsubscribe"
+msgid "Unsubscribe"
+msgstr "取消订阅"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.Update"
+msgid "Update"
+msgstr "更新"
+
+msgctxt "UObjectDisplayNames,EModUpdateOperation.VersionHistory"
+msgid "Version History"
+msgstr "版本历史"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem"
+msgid "Mod Acquisition Subsystem"
+msgstr "Mod 获取子系统"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:CancelDownload"
+msgid "Cancel Download"
+msgstr "取消下载"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:DiscardDownload"
+msgid "Discard Download"
+msgstr "丢弃下载"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:DownloadBatch"
+msgid "Download Batch"
+msgstr "批量下载"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:DownloadFrom"
+msgid "Download From"
+msgstr "从指定平台下载"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:DownloadMod"
+msgid "Download Mod"
+msgstr "下载 Mod"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:InstallCachedMod"
+msgid "Install Cached Mod"
+msgstr "安装已缓存的 Mod"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:InstallModPack"
+msgid "Install Mod Pack"
+msgstr "安装 Mod 整合包"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:OnDownloadActionRequired"
+msgid "On Download Action Required"
+msgstr "下载需要用户操作时"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:OnDownloadFinished"
+msgid "On Download Finished"
+msgstr "下载结束时"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:OnDownloadProgress"
+msgid "On Download Progress"
+msgstr "下载进度更新时"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:OnModPackInstalled"
+msgid "On Mod Pack Installed"
+msgstr "Mod 整合包安装完成时"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:OnSearchFinished"
+msgid "On Search Finished"
+msgstr "搜索完成时"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:PauseDownload"
+msgid "Pause Download"
+msgstr "暂停下载"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:ResumeDownload"
+msgid "Resume Download"
+msgstr "恢复下载"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:SearchMods"
+msgid "Search Mods"
+msgstr "搜索 Mod"
+
+msgctxt "UObjectDisplayNames,ModAcquisitionSubsystem:SetDownloadPriority"
+msgid "Set Download Priority"
+msgstr "设置下载优先级"
+
+msgctxt "UObjectDisplayNames,ModCatalogEntry"
+msgid "Mod Catalog Entry"
+msgstr "Mod 目录条目"
+
+msgctxt "UObjectDisplayNames,ModCatalogEntry:Listing"
+msgid "Listing"
+msgstr "发布信息"
+
+msgctxt "UObjectDisplayNames,ModCatalogEntry:Sources"
+msgid "Sources"
+msgstr "来源"
+
+msgctxt "UObjectDisplayNames,ModDistributionProjectSettings"
+msgid "Mod Distribution Project Settings"
+msgstr "Mod 分发项目设置"
+
+msgctxt "UObjectDisplayNames,ModDistributionProjectSettings:DefaultProvider"
+msgid "Default Provider"
+msgstr "默认分发平台"
+
+msgctxt "UObjectDisplayNames,ModDistributionProjectSettings:EnabledProviders"
+msgid "Enabled Providers"
+msgstr "启用的分发平台"
+
+msgctxt "UObjectDisplayNames,ModDistributionProjectSettings:Providers"
+msgid "Provider Settings"
+msgstr "平台实例设置"
+
+msgctxt "UObjectDisplayNames,ModDistributionProjectSettings:bEnableCrossProviderSearch"
+msgid "Allow Cross-Platform Search"
+msgstr "允许跨平台搜索"
+
+msgctxt "UObjectDisplayNames,ModDistributionProjectSettings:bEnableSubscriptionSync"
+msgid "Sync Subscriptions"
+msgstr "同步订阅"
+
+msgctxt "UObjectDisplayNames,ModDistributionProjectSettings:bEnableSubscriptions"
+msgid "Allow Subscriptions"
+msgstr "允许订阅"
+
+msgctxt "UObjectDisplayNames,ModDistributionProvider"
+msgid "Mod Distribution Provider"
+msgstr "Mod 分发平台"
+
+msgctxt "UObjectDisplayNames,ModDistributionProvider:ExecuteRequest"
+msgid "Execute Request"
+msgstr "执行请求"
+
+msgctxt "UObjectDisplayNames,ModDistributionProvider:Operations"
+msgid "Operations"
+msgstr "操作列表"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings"
+msgid "Mod Distribution Settings"
+msgstr "Mod 分发设置"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:DefaultProvider"
+msgid "Default Provider"
+msgstr "默认分发平台"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:EnabledProviders"
+msgid "Enabled Providers"
+msgstr "启用的分发平台"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bAutoDownloadDependencies"
+msgid "Auto Download Dependencies"
+msgstr "自动下载依赖"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bAutoInstallAfterDownload"
+msgid "Auto Install After Download"
+msgstr "下载后自动安装"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableAutoUpdate"
+msgid "Enable Auto Update"
+msgstr "自动更新"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableCrossProviderSearch"
+msgid "Enable Cross Provider Search"
+msgstr "允许跨平台搜索"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableLocalModPlacement"
+msgid "Enable Local Mod Placement"
+msgstr "允许手动放置本地 Mod"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableModImport"
+msgid "Enable Mod Import"
+msgstr "允许导入 Mod"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableModPacks"
+msgid "Enable Mod Packs"
+msgstr "启用 Mod 整合包"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableMultiplayerSync"
+msgid "Enable Multiplayer Sync"
+msgstr "启用联机同步"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnablePlatformDownloads"
+msgid "Enable Platform Downloads"
+msgstr "启用平台下载"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableProfiles"
+msgid "Enable Profiles"
+msgstr "启用配置方案"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableSubscriptionSync"
+msgid "Enable Subscription Sync"
+msgstr "同步订阅"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableSubscriptions"
+msgid "Enable Subscriptions"
+msgstr "允许订阅"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableUpdateCheck"
+msgid "Enable Update Check"
+msgstr "检查更新"
+
+msgctxt "UObjectDisplayNames,ModDistributionSettings:bEnableVersionManagement"
+msgid "Enable Version Management"
+msgstr "启用版本管理"
+
+msgctxt "UObjectDisplayNames,ModImportTask"
+msgid "Mod Import Task"
+msgstr "Mod 导入任务"
+
+msgctxt "UObjectDisplayNames,ModImportTask:Cancel"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "UObjectDisplayNames,ModImportTask:OnCancelled"
+msgid "On Cancelled"
+msgstr "取消时"
+
+msgctxt "UObjectDisplayNames,ModImportTask:OnFailed"
+msgid "On Failed"
+msgstr "失败时"
+
+msgctxt "UObjectDisplayNames,ModImportTask:OnProgress"
+msgid "On Progress"
+msgstr "进度更新时"
+
+msgctxt "UObjectDisplayNames,ModImportTask:OnSucceeded"
+msgid "On Succeeded"
+msgstr "成功时"
+
+msgctxt "UObjectDisplayNames,ModInstallation"
+msgid "Mod Installation"
+msgstr "Mod 安装信息"
+
+msgctxt "UObjectDisplayNames,ModInstallation:Guid"
+msgid "Guid"
+msgstr "GUID"
+
+msgctxt "UObjectDisplayNames,ModInstallation:ItemId"
+msgid "Item Id"
+msgstr "条目 ID"
+
+msgctxt "UObjectDisplayNames,ModInstallation:ModId"
+msgid "Mod Id"
+msgstr "Mod ID"
+
+msgctxt "UObjectDisplayNames,ModInstallation:Name"
+msgid "Name"
+msgstr "名称"
+
+msgctxt "UObjectDisplayNames,ModInstallation:Path"
+msgid "Path"
+msgstr "路径"
+
+msgctxt "UObjectDisplayNames,ModInstallation:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModInstallation:Size"
+msgid "Size"
+msgstr "大小"
+
+msgctxt "UObjectDisplayNames,ModInstallation:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModInstallation:bManaged"
+msgid "Managed"
+msgstr "已托管"
+
+msgctxt "UObjectDisplayNames,ModInstallation:bNative"
+msgid "Native"
+msgstr "原生代码"
+
+msgctxt "UObjectDisplayNames,ModInstallationProjectSettings"
+msgid "Mod Installation Project Settings"
+msgstr "Mod 安装项目设置"
+
+msgctxt "UObjectDisplayNames,ModInstallationProjectSettings:EnableModImport"
+msgid "Allow Mod Imports"
+msgstr "允许导入 Mod"
+
+msgctxt "UObjectDisplayNames,ModInstallationProjectSettings:bAutoDownloadDependencies"
+msgid "Download Dependencies Automatically"
+msgstr "自动下载依赖"
+
+msgctxt "UObjectDisplayNames,ModInstallationProjectSettings:bAutoInstallAfterDownload"
+msgid "Install Automatically After Download"
+msgstr "下载后自动安装"
+
+msgctxt "UObjectDisplayNames,ModInstallationProjectSettings:bEnableLocalModPlacement"
+msgid "Allow Manual Placement of Local Mods"
+msgstr "允许手动放置本地 Mod"
+
+msgctxt "UObjectDisplayNames,ModInstallationProjectSettings:bEnablePlatformDownloads"
+msgid "Enable Provider Downloads"
+msgstr "启用平台下载"
+
+msgctxt "UObjectDisplayNames,ModListing"
+msgid "Mod Listing"
+msgstr "Mod 发布信息"
+
+msgctxt "UObjectDisplayNames,ModListing:Author"
+msgid "Author"
+msgstr "作者"
+
+msgctxt "UObjectDisplayNames,ModListing:Categories"
+msgid "Categories"
+msgstr "分类"
+
+msgctxt "UObjectDisplayNames,ModListing:Changelog"
+msgid "Changelog"
+msgstr "更新日志"
+
+msgctxt "UObjectDisplayNames,ModListing:Dependencies"
+msgid "Dependencies"
+msgstr "依赖项"
+
+msgctxt "UObjectDisplayNames,ModListing:Description"
+msgid "Description"
+msgstr "说明"
+
+msgctxt "UObjectDisplayNames,ModListing:DownloadUrl"
+msgid "Download Url"
+msgstr "下载地址"
+
+msgctxt "UObjectDisplayNames,ModListing:Downloads"
+msgid "Downloads"
+msgstr "下载次数"
+
+msgctxt "UObjectDisplayNames,ModListing:Guid"
+msgid "Guid"
+msgstr "GUID"
+
+msgctxt "UObjectDisplayNames,ModListing:ItemId"
+msgid "Item Id"
+msgstr "条目 ID"
+
+msgctxt "UObjectDisplayNames,ModListing:License"
+msgid "License"
+msgstr "许可证"
+
+msgctxt "UObjectDisplayNames,ModListing:Name"
+msgid "Name"
+msgstr "名称"
+
+msgctxt "UObjectDisplayNames,ModListing:Platforms"
+msgid "Platforms"
+msgstr "平台"
+
+msgctxt "UObjectDisplayNames,ModListing:PreviewUrl"
+msgid "Preview Url"
+msgstr "预览地址"
+
+msgctxt "UObjectDisplayNames,ModListing:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModListing:PublishedAt"
+msgid "Published At"
+msgstr "发布时间"
+
+msgctxt "UObjectDisplayNames,ModListing:Rating"
+msgid "Rating"
+msgstr "评分"
+
+msgctxt "UObjectDisplayNames,ModListing:Size"
+msgid "Size"
+msgstr "大小"
+
+msgctxt "UObjectDisplayNames,ModListing:Subscribers"
+msgid "Subscribers"
+msgstr "订阅人数"
+
+msgctxt "UObjectDisplayNames,ModListing:Tags"
+msgid "Tags"
+msgstr "标签"
+
+msgctxt "UObjectDisplayNames,ModListing:UpdatedAt"
+msgid "Updated At"
+msgstr "更新时间"
+
+msgctxt "UObjectDisplayNames,ModListing:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModListing:bNative"
+msgid "Native"
+msgstr "原生代码"
+
+msgctxt "UObjectDisplayNames,ModManagementResult"
+msgid "Mod Management Result"
+msgstr "Mod 管理结果"
+
+msgctxt "UObjectDisplayNames,ModManagementResult:Message"
+msgid "Message"
+msgstr "消息"
+
+msgctxt "UObjectDisplayNames,ModManagementResult:Status"
+msgid "Status"
+msgstr "状态"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem"
+msgid "Mod Management Subsystem"
+msgstr "Mod 管理子系统"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:ApplyChanges"
+msgid "Apply Changes"
+msgstr "应用更改"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:CloneProfile"
+msgid "Clone Profile"
+msgstr "复制配置方案"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:CreateProfile"
+msgid "Create Profile"
+msgstr "创建配置方案"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:DeleteProfile"
+msgid "Delete Profile"
+msgstr "删除配置方案"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:ExportModPack"
+msgid "Export Mod Pack"
+msgstr "导出 Mod 整合包"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:ExportProfile"
+msgid "Export Profile"
+msgstr "导出配置方案"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:GetActiveProfileName"
+msgid "Get Active Profile Name"
+msgstr "获取当前配置方案名称"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:GetInstalledMods"
+msgid "Get Installed Mods"
+msgstr "获取已安装的 Mod"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:GetLastActivationResult"
+msgid "Get Last Activation Result"
+msgstr "获取上次激活结果"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:GetModSettings"
+msgid "Get Mod Settings"
+msgstr "获取 Mod 配置"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:GetModState"
+msgid "Get Mod State"
+msgstr "获取 Mod 状态"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:GetProfiles"
+msgid "Get Profiles"
+msgstr "获取配置方案列表"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:GetSelectedMods"
+msgid "Get Selected Mods"
+msgstr "获取已选中的 Mod"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:ImportModPack"
+msgid "Import Mod Pack"
+msgstr "导入 Mod 整合包"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:ImportProfile"
+msgid "Import Profile"
+msgstr "导入配置方案"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:IsRestartRequired"
+msgid "Is Restart Required"
+msgstr "是否需要重启"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:OnActivationChanged"
+msgid "On Activation Changed"
+msgstr "激活状态变化时"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:OnInstallationsChanged"
+msgid "On Installations Changed"
+msgstr "安装列表变化时"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:OnProfilesChanged"
+msgid "On Profiles Changed"
+msgstr "配置方案变化时"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:PinVersion"
+msgid "Pin Version"
+msgstr "固定版本"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:RollbackVersion"
+msgid "Rollback Version"
+msgstr "回退版本"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:SetLoadOrder"
+msgid "Set Load Order"
+msgstr "设置加载顺序"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:SetModEnabled"
+msgid "Set Mod Enabled"
+msgstr "设置 Mod 启用状态"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:SetModSettings"
+msgid "Set Mod Settings"
+msgstr "设置 Mod 配置"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:SetModsEnabled"
+msgid "Set Mods Enabled"
+msgstr "批量设置 Mod 启用状态"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:SwitchProfile"
+msgid "Switch Profile"
+msgstr "切换配置方案"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:UninstallMod"
+msgid "Uninstall Mod"
+msgstr "卸载 Mod"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:UnpinVersion"
+msgid "Unpin Version"
+msgstr "取消固定版本"
+
+msgctxt "UObjectDisplayNames,ModManagementSubsystem:ValidateProfile"
+msgid "Validate Profile"
+msgstr "验证配置方案"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference"
+msgid "Mod Multiplayer Difference"
+msgstr "Mod 联机差异"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference:InstalledVersions"
+msgid "Installed Versions"
+msgstr "已安装版本列表"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference:Issue"
+msgid "Issue"
+msgstr "问题"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference:LoadedVersion"
+msgid "Loaded Version"
+msgstr "已加载版本"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference:Mod"
+msgid "Mod"
+msgstr "Mod"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference:PinnedVersion"
+msgid "Pinned Version"
+msgstr "固定版本"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference:bBlocking"
+msgid "Blocking"
+msgstr "阻止继续"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerDifference:bNeedsDownload"
+msgid "Needs Download"
+msgstr "需要下载"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerEntry"
+msgid "Mod Multiplayer Entry"
+msgstr "Mod 联机条目"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerEntry:DisplayName"
+msgid "Display Name"
+msgstr "显示名称"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerEntry:Guid"
+msgid "Guid"
+msgstr "GUID"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerEntry:Requirement"
+msgid "Requirement"
+msgstr "要求"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerEntry:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerManifest"
+msgid "Mod Multiplayer Manifest"
+msgstr "Mod 联机清单"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerManifest:AllowedProviders"
+msgid "Allowed Providers"
+msgstr "允许的分发平台"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerManifest:Mods"
+msgid "Mods"
+msgstr "Mod"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerManifest:SchemaVersion"
+msgid "Schema Version"
+msgstr "格式版本"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerProjectSettings"
+msgid "Mod Multiplayer Project Settings"
+msgstr "Mod 联机项目设置"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerProjectSettings:MultiplayerAllowedProviders"
+msgid "Allowed Multiplayer Providers"
+msgstr "联机允许的分发平台"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerProjectSettings:ServerManifest"
+msgid "Server Manifest Path"
+msgstr "服务器清单路径"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerProjectSettings:ServerMods"
+msgid "Server Mod List"
+msgstr "服务器 Mod 列表"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerProjectSettings:bEnableMultiplayerSync"
+msgid "Enable Multiplayer Synchronization"
+msgstr "启用联机同步"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerReport"
+msgid "Mod Multiplayer Report"
+msgstr "Mod 联机报告"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerReport:Differences"
+msgid "Differences"
+msgstr "差异"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerReport:Error"
+msgid "Error"
+msgstr "错误"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerReport:Manifest"
+msgid "Manifest"
+msgstr "清单"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerReport:Providers"
+msgid "Providers"
+msgstr "分发平台列表"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerReport:bReady"
+msgid "Ready"
+msgstr "已就绪"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerReport:bRestartRequired"
+msgid "Restart Required"
+msgstr "需要重启"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem"
+msgid "Mod Multiplayer Subsystem"
+msgstr "Mod 联机子系统"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:CancelSync"
+msgid "Cancel Sync"
+msgstr "取消同步"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:ComparePeer"
+msgid "Compare Peer"
+msgstr "比较对端"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:DecodeManifest"
+msgid "Decode Manifest"
+msgstr "解码清单"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:EncodeManifest"
+msgid "Encode Manifest"
+msgstr "编码清单"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:GetLastSyncReport"
+msgid "Get Last Sync Report"
+msgstr "获取上次同步报告"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:GetMountedManifest"
+msgid "Get Mounted Manifest"
+msgstr "获取已挂载清单"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:IsSyncing"
+msgid "Is Syncing"
+msgstr "是否正在同步"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:OnSyncFinished"
+msgid "On Sync Finished"
+msgstr "同步结束时"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:Preflight"
+msgid "Preflight"
+msgstr "预检"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:PreflightSave"
+msgid "Preflight Save"
+msgstr "预检存档"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:ReadServerManifest"
+msgid "Read Server Manifest"
+msgstr "读取服务器清单"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:RestoreSave"
+msgid "Restore Save"
+msgstr "恢复存档"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:Synchronize"
+msgid "Synchronize"
+msgstr "同步"
+
+msgctxt "UObjectDisplayNames,ModMultiplayerSubsystem:SynchronizeServer"
+msgid "Synchronize Server"
+msgstr "与服务器同步"
+
+msgctxt "UObjectDisplayNames,ModPackItem"
+msgid "Mod Pack Item"
+msgstr "Mod 整合包条目"
+
+msgctxt "UObjectDisplayNames,ModPackItem:Guid"
+msgid "Guid"
+msgstr "GUID"
+
+msgctxt "UObjectDisplayNames,ModPackItem:ItemId"
+msgid "Item Id"
+msgstr "条目 ID"
+
+msgctxt "UObjectDisplayNames,ModPackItem:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModPackItem:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModProfile"
+msgid "Mod Profile"
+msgstr "Mod 配置方案"
+
+msgctxt "UObjectDisplayNames,ModProfile:Mods"
+msgid "Mods"
+msgstr "Mod"
+
+msgctxt "UObjectDisplayNames,ModProfile:Name"
+msgid "Name"
+msgstr "名称"
+
+msgctxt "UObjectDisplayNames,ModProfile:bEnableByDefault"
+msgid "Enable by Default"
+msgstr "默认启用"
+
+msgctxt "UObjectDisplayNames,ModProfileEntry"
+msgid "Mod Profile Entry"
+msgstr "Mod 配置方案条目"
+
+msgctxt "UObjectDisplayNames,ModProfileEntry:Guid"
+msgid "Guid"
+msgstr "GUID"
+
+msgctxt "UObjectDisplayNames,ModProfileEntry:Order"
+msgid "Order"
+msgstr "顺序"
+
+msgctxt "UObjectDisplayNames,ModProfileEntry:PinnedVersion"
+msgid "Pinned Version"
+msgstr "固定版本"
+
+msgctxt "UObjectDisplayNames,ModProfileEntry:Settings"
+msgid "Settings"
+msgstr "设置"
+
+msgctxt "UObjectDisplayNames,ModProfileEntry:bEnabled"
+msgid "Enabled"
+msgstr "启用"
+
+msgctxt "UObjectDisplayNames,ModProfilesProjectSettings"
+msgid "Mod Profiles Project Settings"
+msgstr "Mod 配置方案项目设置"
+
+msgctxt "UObjectDisplayNames,ModProfilesProjectSettings:bEnableModPacks"
+msgid "Enable Mod Packs"
+msgstr "启用 Mod 整合包"
+
+msgctxt "UObjectDisplayNames,ModProfilesProjectSettings:bEnableProfiles"
+msgid "Enable Mod Profiles"
+msgstr "启用 Mod 配置方案"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider"
+msgid "Mod Project Provider"
+msgstr "Mod 项目分发平台"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:ApiKey"
+msgid "mod.io API Key"
+msgstr "mod.io API 密钥"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:BaseUrl"
+msgid "Service URL"
+msgstr "服务地址"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:GameDomain"
+msgid "Nexus Game Domain"
+msgstr "Nexus 游戏域名"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:GameId"
+msgid "Game ID"
+msgstr "游戏 ID"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:InstanceName"
+msgid "Provider Instance"
+msgstr "平台实例"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:LoginMode"
+msgid "Login Mode"
+msgstr "登录模式"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:LogoPath"
+msgid "mod.io Logo Path"
+msgstr "mod.io Logo 路径"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:Portal"
+msgid "mod.io Portal"
+msgstr "mod.io 门户"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:ProviderClass"
+msgid "Blueprint Provider Class"
+msgstr "蓝图提供者类"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:Type"
+msgid "Provider Type"
+msgstr "平台类型"
+
+msgctxt "UObjectDisplayNames,ModProjectProvider:UploadUrl"
+msgid "Upload URL"
+msgstr "上传地址"
+
+msgctxt "UObjectDisplayNames,ModProviderBlueprintContext"
+msgid "Mod Provider Blueprint Context"
+msgstr "Mod 蓝图平台上下文"
+
+msgctxt "UObjectDisplayNames,ModProviderBlueprintContext:AccessToken"
+msgid "Access Token"
+msgstr "访问令牌"
+
+msgctxt "UObjectDisplayNames,ModProviderBlueprintContext:AccountId"
+msgid "Account Id"
+msgstr "账号 ID"
+
+msgctxt "UObjectDisplayNames,ModProviderBlueprintContext:LocalUserIndex"
+msgid "Local User Index"
+msgstr "本地用户索引"
+
+msgctxt "UObjectDisplayNames,ModProviderBlueprintContext:Settings"
+msgid "Settings"
+msgstr "设置"
+
+msgctxt "UObjectDisplayNames,ModProviderCredentials"
+msgid "Mod Provider Credentials"
+msgstr "Mod 平台凭据"
+
+msgctxt "UObjectDisplayNames,ModProviderCredentials:AccessToken"
+msgid "Access Token"
+msgstr "访问令牌"
+
+msgctxt "UObjectDisplayNames,ModProviderCredentials:AccountId"
+msgid "Account Id"
+msgstr "账号 ID"
+
+msgctxt "UObjectDisplayNames,ModProviderCredentials:ExpiresAt"
+msgid "Expires At"
+msgstr "到期时间"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary"
+msgid "Mod Provider Library"
+msgstr "Mod 平台函数库"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:ClearModProviderSession"
+msgid "Clear Mod Provider Session"
+msgstr "清除 Mod 平台会话"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:GetEnabledModProviders"
+msgid "Get Enabled Mod Providers"
+msgstr "获取已启用的 Mod 分发平台"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:GetModDistributionSettings"
+msgid "Get Mod Distribution Settings"
+msgstr "获取 Mod 分发设置"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:GetModProviderSession"
+msgid "Get Mod Provider Session"
+msgstr "获取 Mod 平台会话"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:GetModProviderSettings"
+msgid "Get Mod Provider Settings"
+msgstr "获取 Mod 平台设置"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:RegisterBlueprintModProvider"
+msgid "Register Blueprint Mod Provider"
+msgstr "注册蓝图 Mod 分发平台"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:SetModProviderLoginService"
+msgid "Set Mod Provider Login Service"
+msgstr "设置 Mod 平台登录服务"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:SetModProviderSession"
+msgid "Set Mod Provider Session"
+msgstr "设置 Mod 平台会话"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:SupportsModProviderOperation"
+msgid "Supports Mod Provider Operation"
+msgstr "是否支持 Mod 平台操作"
+
+msgctxt "UObjectDisplayNames,ModProviderLibrary:UnregisterBlueprintModProvider"
+msgid "Unregister Blueprint Mod Provider"
+msgstr "注销蓝图 Mod 分发平台"
+
+msgctxt "UObjectDisplayNames,ModProviderReply"
+msgid "Mod Provider Reply"
+msgstr "Mod 平台响应"
+
+msgctxt "UObjectDisplayNames,ModProviderReply:Complete"
+msgid "Complete"
+msgstr "完成"
+
+msgctxt "UObjectDisplayNames,ModProviderReply:CompleteLogin"
+msgid "Complete Login"
+msgstr "完成登录"
+
+msgctxt "UObjectDisplayNames,ModProviderReply:OnCancelled"
+msgid "On Cancelled"
+msgstr "取消时"
+
+msgctxt "UObjectDisplayNames,ModProviderReply:ReportProgress"
+msgid "Report Progress"
+msgstr "报告进度"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest"
+msgid "Mod Provider Request"
+msgstr "Mod 平台请求"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Categories"
+msgid "Categories"
+msgstr "分类"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:FilePath"
+msgid "File Path"
+msgstr "文件路径"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:GameVersion"
+msgid "Game Version"
+msgstr "游戏版本"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Listing"
+msgid "Listing"
+msgstr "发布信息"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Operation"
+msgid "Operation"
+msgstr "操作"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Page"
+msgid "Page"
+msgstr "页码"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:PageSize"
+msgid "Page Size"
+msgstr "每页条数"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Platform"
+msgid "Platform"
+msgstr "平台"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Query"
+msgid "Query"
+msgstr "查询"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Sort"
+msgid "Sort"
+msgstr "排序"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Tags"
+msgid "Tags"
+msgstr "标签"
+
+msgctxt "UObjectDisplayNames,ModProviderRequest:Visibility"
+msgid "Visibility"
+msgstr "可见性"
+
+msgctxt "UObjectDisplayNames,ModProviderResult"
+msgid "Mod Provider Result"
+msgstr "Mod 平台结果"
+
+msgctxt "UObjectDisplayNames,ModProviderResult:ActionUrl"
+msgid "Action Url"
+msgstr "操作链接"
+
+msgctxt "UObjectDisplayNames,ModProviderResult:Error"
+msgid "Error"
+msgstr "错误"
+
+msgctxt "UObjectDisplayNames,ModProviderResult:ErrorCode"
+msgid "Error Code"
+msgstr "错误代码"
+
+msgctxt "UObjectDisplayNames,ModProviderResult:FilePath"
+msgid "File Path"
+msgstr "文件路径"
+
+msgctxt "UObjectDisplayNames,ModProviderResult:Items"
+msgid "Items"
+msgstr "条目"
+
+msgctxt "UObjectDisplayNames,ModProviderResult:Total"
+msgid "Total"
+msgstr "总数"
+
+msgctxt "UObjectDisplayNames,ModProviderResult:bSuccess"
+msgid "Success"
+msgstr "成功"
+
+msgctxt "UObjectDisplayNames,ModProviderSession"
+msgid "Mod Provider Session"
+msgstr "Mod 平台会话"
+
+msgctxt "UObjectDisplayNames,ModProviderSession:AccountId"
+msgid "Account Id"
+msgstr "账号 ID"
+
+msgctxt "UObjectDisplayNames,ModProviderSession:ExpiresAt"
+msgid "Expires At"
+msgstr "到期时间"
+
+msgctxt "UObjectDisplayNames,ModProviderSession:LocalUserIndex"
+msgid "Local User Index"
+msgstr "本地用户索引"
+
+msgctxt "UObjectDisplayNames,ModProviderSession:LoginMode"
+msgid "Login Mode"
+msgstr "登录模式"
+
+msgctxt "UObjectDisplayNames,ModProviderSession:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModProviderSession:bCanRefresh"
+msgid "Can Refresh"
+msgstr "是否可刷新"
+
+msgctxt "UObjectDisplayNames,ModProviderSession:bHasAccessToken"
+msgid "Has Access Token"
+msgstr "是否有访问令牌"
+
+msgctxt "UObjectDisplayNames,ModProviderSettings"
+msgid "Mod Provider Settings"
+msgstr "Mod 分发平台设置"
+
+msgctxt "UObjectDisplayNames,ModProviderSettings:BaseUrl"
+msgid "Base Url"
+msgstr "基础地址"
+
+msgctxt "UObjectDisplayNames,ModProviderSettings:GameId"
+msgid "Game Id"
+msgstr "游戏 ID"
+
+msgctxt "UObjectDisplayNames,ModProviderSettings:LoginMode"
+msgid "Login Mode"
+msgstr "登录模式"
+
+msgctxt "UObjectDisplayNames,ModProviderSettings:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModProviderSettings:Section"
+msgid "Section"
+msgstr "配置节"
+
+msgctxt "UObjectDisplayNames,ModProviderSettings:Type"
+msgid "Type"
+msgstr "类型"
+
+msgctxt "UObjectDisplayNames,ModProviderTask"
+msgid "Mod Provider Task"
+msgstr "Mod 平台任务"
+
+msgctxt "UObjectDisplayNames,ModProviderTask:Cancel"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "UObjectDisplayNames,ModProviderTask:OnCancelled"
+msgid "On Cancelled"
+msgstr "取消时"
+
+msgctxt "UObjectDisplayNames,ModProviderTask:OnFailed"
+msgid "On Failed"
+msgstr "失败时"
+
+msgctxt "UObjectDisplayNames,ModProviderTask:OnProgress"
+msgid "On Progress"
+msgstr "进度更新时"
+
+msgctxt "UObjectDisplayNames,ModProviderTask:OnSucceeded"
+msgid "On Succeeded"
+msgstr "成功时"
+
+msgctxt "UObjectDisplayNames,ModPublishDestination"
+msgid "Mod Publish Destination"
+msgstr "Mod 发布目标"
+
+msgctxt "UObjectDisplayNames,ModPublishDestination:ItemId"
+msgid "Item Id"
+msgstr "条目 ID"
+
+msgctxt "UObjectDisplayNames,ModPublishDestination:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModPublishDestination:Visibility"
+msgid "Visibility"
+msgstr "可见性"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft"
+msgid "Mod Publish Draft"
+msgstr "Mod 发布草稿"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Author"
+msgid "Author"
+msgstr "作者"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Categories"
+msgid "Categories"
+msgstr "分类"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Changelog"
+msgid "Changelog"
+msgstr "更新日志"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Description"
+msgid "Description"
+msgstr "说明"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Destinations"
+msgid "Destinations"
+msgstr "目标平台"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Files"
+msgid "Files"
+msgstr "文件"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:License"
+msgid "License"
+msgstr "许可证"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:ProjectFile"
+msgid "Project File"
+msgstr "项目文件"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Screenshots"
+msgid "Screenshots"
+msgstr "截图"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Tags"
+msgid "Tags"
+msgstr "标签"
+
+msgctxt "UObjectDisplayNames,ModPublishDraft:Title"
+msgid "Title"
+msgstr "标题"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt"
+msgid "Mod Publish Receipt"
+msgstr "Mod 发布回执"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:ActionUrl"
+msgid "Action Url"
+msgstr "操作链接"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:CompletedAt"
+msgid "Completed At"
+msgstr "完成时间"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:Error"
+msgid "Error"
+msgstr "错误"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:ErrorCode"
+msgid "Error Code"
+msgstr "错误代码"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:FilePath"
+msgid "File Path"
+msgstr "文件路径"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:Guid"
+msgid "Guid"
+msgstr "GUID"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:ItemId"
+msgid "Item Id"
+msgstr "条目 ID"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:Platforms"
+msgid "Platforms"
+msgstr "平台"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModPublishReceipt:bSuccess"
+msgid "Success"
+msgstr "成功"
+
+msgctxt "UObjectDisplayNames,ModPublishReport"
+msgid "Mod Publish Report"
+msgstr "Mod 发布报告"
+
+msgctxt "UObjectDisplayNames,ModPublishReport:Error"
+msgid "Error"
+msgstr "错误"
+
+msgctxt "UObjectDisplayNames,ModPublishReport:Receipts"
+msgid "Receipts"
+msgstr "回执"
+
+msgctxt "UObjectDisplayNames,ModPublishReport:bSuccess"
+msgid "Success"
+msgstr "成功"
+
+msgctxt "UObjectDisplayNames,ModPublishScreenshot"
+msgid "Mod Publish Screenshot"
+msgstr "Mod 发布截图"
+
+msgctxt "UObjectDisplayNames,ModPublishScreenshot:Caption"
+msgid "Caption"
+msgstr "图注"
+
+msgctxt "UObjectDisplayNames,ModPublishScreenshot:Url"
+msgid "Url"
+msgstr "网址"
+
+msgctxt "UObjectDisplayNames,ModPublishingLibrary"
+msgid "Mod Publishing Library"
+msgstr "Mod 发布函数库"
+
+msgctxt "UObjectDisplayNames,ModPublishingLibrary:GetPublishHistory"
+msgid "Get Publish History"
+msgstr "获取发布历史"
+
+msgctxt "UObjectDisplayNames,ModPublishingLibrary:LoadPublishDraft"
+msgid "Load Publish Draft"
+msgstr "加载发布草稿"
+
+msgctxt "UObjectDisplayNames,ModPublishingLibrary:PublishMod"
+msgid "Publish Mod"
+msgstr "发布 Mod"
+
+msgctxt "UObjectDisplayNames,ModPublishingLibrary:ReadModListing"
+msgid "Read Mod Listing"
+msgstr "读取 Mod 发布信息"
+
+msgctxt "UObjectDisplayNames,ModPublishingLibrary:SavePublishDraft"
+msgid "Save Publish Draft"
+msgstr "保存发布草稿"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState"
+msgid "Mod Runtime State"
+msgstr "Mod 运行状态"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState:Guid"
+msgid "Guid"
+msgstr "GUID"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState:LoadedVersion"
+msgid "Loaded Version"
+msgstr "已加载版本"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState:PinnedVersion"
+msgid "Pinned Version"
+msgstr "固定版本"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState:SelectedVersion"
+msgid "Selected Version"
+msgstr "选中版本"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState:bEnabled"
+msgid "Enabled"
+msgstr "启用"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState:bInstalled"
+msgid "Installed"
+msgstr "已安装"
+
+msgctxt "UObjectDisplayNames,ModRuntimeState:bPendingRestart"
+msgid "Pending Restart"
+msgstr "待重启"
+
+msgctxt "UObjectDisplayNames,ModSdkDependency"
+msgid "Mod Sdk Dependency"
+msgstr "Mod SDK 依赖项"
+
+msgctxt "UObjectDisplayNames,ModSdkDependency:PluginName"
+msgid "Plugin Name"
+msgstr "插件名称"
+
+msgctxt "UObjectDisplayNames,ModSdkDependency:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModSdkDistributionLibrary"
+msgid "Mod Sdk Distribution Library"
+msgstr "Mod SDK 分发函数库"
+
+msgctxt "UObjectDisplayNames,ModSdkDistributionLibrary:DistributeGameSDK"
+msgid "Distribute Game SDK"
+msgstr "分发游戏 SDK"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease"
+msgid "Mod Sdk Release"
+msgstr "Mod SDK 发行版"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:DevelopmentDependencies"
+msgid "Development Dependencies"
+msgstr "开发依赖项"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:EditorArchitecture"
+msgid "Editor Architecture"
+msgstr "编辑器架构"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:EditorBuildId"
+msgid "Editor Build Id"
+msgstr "编辑器构建 ID"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:EditorPlatform"
+msgid "Editor Platform"
+msgstr "编辑器平台"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:EngineVersion"
+msgid "Engine Version"
+msgstr "引擎版本"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:GameId"
+msgid "Game Id"
+msgstr "游戏 ID"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:GameVersion"
+msgid "Game Version"
+msgstr "游戏版本"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:PluginName"
+msgid "Plugin Name"
+msgstr "插件名称"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:ProjectDependencies"
+msgid "Project Dependencies"
+msgstr "项目依赖项"
+
+msgctxt "UObjectDisplayNames,ModSdkRelease:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModSdkReport"
+msgid "Mod Sdk Report"
+msgstr "Mod SDK 报告"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:AvailableVersion"
+msgid "Available Version"
+msgstr "可用版本"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:BackupDirectory"
+msgid "Backup Directory"
+msgstr "备份目录"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:Directory"
+msgid "Directory"
+msgstr "目录"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:Error"
+msgid "Error"
+msgstr "错误"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:InstalledVersion"
+msgid "Installed Version"
+msgstr "已安装版本"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:LockedVersion"
+msgid "Locked Version"
+msgstr "锁定版本"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:MissingDependencies"
+msgid "Missing Dependencies"
+msgstr "缺失的依赖项"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:Release"
+msgid "Release"
+msgstr "发行版"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:bCompatible"
+msgid "Compatible"
+msgstr "兼容"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:bReferenced"
+msgid "Referenced"
+msgstr "已引用"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:bSuccess"
+msgid "Success"
+msgstr "成功"
+
+msgctxt "UObjectDisplayNames,ModSdkReport:bUpdateAvailable"
+msgid "Update Available"
+msgstr "有可用更新"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest"
+msgid "Mod Sdk Request"
+msgstr "Mod SDK 请求"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest:BundleDirectory"
+msgid "Bundle Directory"
+msgstr "发行包目录"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest:CatalogDirectory"
+msgid "Catalog Directory"
+msgstr "目录索引路径"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest:DevelopmentDependencies"
+msgid "Development Dependencies"
+msgstr "开发依赖项"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest:GameVersion"
+msgid "Game Version"
+msgstr "游戏版本"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest:PluginName"
+msgid "Plugin Name"
+msgstr "插件名称"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest:ProjectFile"
+msgid "Project File"
+msgstr "项目文件"
+
+msgctxt "UObjectDisplayNames,ModSdkRequest:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult"
+msgid "Mod Update Result"
+msgstr "Mod 更新结果"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult:Installation"
+msgid "Installation"
+msgstr "安装信息"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult:ModGuid"
+msgid "Mod Guid"
+msgstr "Mod GUID"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult:Operation"
+msgid "Operation"
+msgstr "操作"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult:Provider"
+msgid "Provider"
+msgstr "分发平台"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult:RequestId"
+msgid "Request Id"
+msgstr "请求 ID"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult:Result"
+msgid "Result"
+msgstr "结果"
+
+msgctxt "UObjectDisplayNames,ModUpdateResult:bAutomatic"
+msgid "Automatic"
+msgstr "自动"
+
+msgctxt "UObjectDisplayNames,ModUpdatesProjectSettings"
+msgid "Mod Updates Project Settings"
+msgstr "Mod 更新项目设置"
+
+msgctxt "UObjectDisplayNames,ModUpdatesProjectSettings:bEnableAutoUpdate"
+msgid "Update Automatically"
+msgstr "自动更新"
+
+msgctxt "UObjectDisplayNames,ModUpdatesProjectSettings:bEnableUpdateCheck"
+msgid "Check for Updates"
+msgstr "检查更新"
+
+msgctxt "UObjectDisplayNames,ModUpdatesProjectSettings:bEnableVersionManagement"
+msgid "Enable Version Management"
+msgstr "启用版本管理"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem"
+msgid "Mod Updates Subsystem"
+msgstr "Mod 更新子系统"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:CancelRequest"
+msgid "Cancel Request"
+msgstr "取消请求"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:CheckForUpdates"
+msgid "Check for Updates"
+msgstr "检查更新"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:GetAvailableUpdates"
+msgid "Get Available Updates"
+msgstr "获取可用更新"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:GetFailedRequests"
+msgid "Get Failed Requests"
+msgstr "获取失败的请求"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:GetSubscriptions"
+msgid "Get Subscriptions"
+msgstr "获取订阅列表"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:InstallAndSubscribe"
+msgid "Install and Subscribe"
+msgstr "安装并订阅"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:OnUpdateFinished"
+msgid "On Update Finished"
+msgstr "更新结束时"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:QueryVersionHistory"
+msgid "Query Version History"
+msgstr "查询版本历史"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:RetryFailed"
+msgid "Retry Failed"
+msgstr "重试失败项"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:Subscribe"
+msgid "Subscribe"
+msgstr "订阅"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:SyncSubscriptions"
+msgid "Sync Subscriptions"
+msgstr "同步订阅"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:Unsubscribe"
+msgid "Unsubscribe"
+msgstr "取消订阅"
+
+msgctxt "UObjectDisplayNames,ModUpdatesSubsystem:UpdateMods"
+msgid "Update Mods"
+msgstr "更新 Mod"

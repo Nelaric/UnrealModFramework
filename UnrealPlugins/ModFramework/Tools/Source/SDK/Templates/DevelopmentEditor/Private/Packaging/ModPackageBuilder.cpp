@@ -547,7 +547,7 @@ bool FModPackageRequest::ForProject(const FModCookTarget* Target, FModPackageReq
 	OutRequest.ModVersion = NextModVersion(Directory, OutRequest.ProjectName, Suffix);
 	if (OutRequest.ModVersion.IsEmpty())
 	{
-		OutError = LOCTEXT("VersionExhausted", "无法为此工程分配更高的 Mod 版本。");
+		OutError = LOCTEXT("VersionExhausted", "No higher Mod version is available for this project.");
 		return false;
 	}
 	OutRequest.OutputFile =
@@ -576,12 +576,13 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 	    !Json->TryGetNumberField(TEXT("timeoutMinutes"), Timeout) || !FMath::IsFinite(Timeout) || Timeout < 1 ||
 	    Timeout > 1440 || Timeout != static_cast<int32>(Timeout))
 	{
-		OutError = LOCTEXT("InvalidRequest", "请提供完整的 Mod 打包请求，cookTarget 须为单个字符串。");
+		OutError =
+		    LOCTEXT("InvalidRequest", "Provide a complete Mod packaging request with a single string for cookTarget.");
 		return false;
 	}
 	if (!bPackageProject)
 	{
-		OutError = LOCTEXT("ProjectRequired", "请打开独立的 Mod 工程，并打包该工程。");
+		OutError = LOCTEXT("ProjectRequired", "Open the standalone Mod project to package it.");
 		return false;
 	}
 	OutRequest.CookTarget = nullptr;
@@ -598,7 +599,7 @@ bool FModPackageRequest::Read(const FString& File, FModPackageRequest& OutReques
 		if (!OutRequest.CookTarget)
 		{
 			OutError =
-			    FText::Format(LOCTEXT("BadTarget", "不支持的 Mod 资源目标 {0}。"), FText::FromString(TargetName));
+			    FText::Format(LOCTEXT("BadTarget", "Unsupported Mod asset target {0}."), FText::FromString(TargetName));
 			return false;
 		}
 	}
@@ -615,35 +616,37 @@ bool FModPackageRequest::Validate(FText& OutError) const
 {
 	if (bPortableSDK && CookTarget)
 	{
-		OutError = LOCTEXT("UnexpectedCookTarget", "跨平台 SDK 的打包请求中，cookTarget 须为空字符串。");
+		OutError = LOCTEXT("UnexpectedCookTarget", "Leave cookTarget empty when packaging with a cross-platform SDK.");
 		return false;
 	}
 	if (!Matches(ProjectName, TEXT("[A-Za-z][A-Za-z0-9_]{0,63}")))
 	{
-		OutError = LOCTEXT("BadName", "Mod 工程名须以英文字母开头，且最多包含 64 个英文字母、数字或下划线。");
+		OutError = LOCTEXT("BadName", "The Mod project name must start with a letter and contain at most 64 ASCII "
+		                              "letters, digits or underscores.");
 		return false;
 	}
 	if (!IProjectManager::Get().GetCurrentProject() || IPluginManager::Get().FindPlugin(ProjectName) ||
 	    ProjectName != FPaths::GetBaseFilename(FPaths::GetProjectFilePath()))
 	{
-		OutError = LOCTEXT("BadProject", "请打开要打包的工程。工程名须有独立包根。");
+		OutError = LOCTEXT("BadProject", "Open the project to package. Its name must have a dedicated package root.");
 		return false;
 	}
 	if (!Matches(ModVersion, TEXT("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)")) || ModVersion.Len() > 64)
 	{
-		OutError = LOCTEXT("BadVersion", "Mod 版本应为三段数字，例如 1.0.0。");
+		OutError = LOCTEXT("BadVersion", "Enter a three-part Mod version, such as 1.0.0.");
 		return false;
 	}
 	const FString SDK = SDKPluginDirectory();
 	const FString Resources = SDK / TEXT("Resources");
 	if (!PLATFORM_WINDOWS && !PLATFORM_MAC && !PLATFORM_LINUX)
 	{
-		OutError = LOCTEXT("UnsupportedHost", "请在 Windows、macOS 或 Linux 上使用相应的游戏 SDK 打包。");
+		OutError =
+		    LOCTEXT("UnsupportedHost", "Package the Mod on Windows, macOS or Linux with the corresponding game SDK.");
 		return false;
 	}
 	if (SDK.IsEmpty() || !ReadAuthorSettings().IsValid())
 	{
-		OutError = LOCTEXT("MissingReleaseSDK", "请安装包含本机打包资源的游戏发行 SDK。");
+		OutError = LOCTEXT("MissingReleaseSDK", "Install a game release SDK with packaging resources for this host.");
 		return false;
 	}
 	if (TimeoutMinutes < 1 || TimeoutMinutes > 1440 || FPaths::GetExtension(OutputFile) != TEXT("mod") ||
@@ -652,9 +655,9 @@ bool FModPackageRequest::Validate(FText& OutError) const
 	    FPaths::IsUnderDirectory(OutputFile, FullPath(FPaths::ProjectContentDir())) ||
 	    FPaths::IsUnderDirectory(OutputFile, Resources))
 	{
-		OutError =
-		    LOCTEXT("BadOutput",
-		            "请使用有效的输出目录和超时设置。已有同名包不会覆盖，且输出不能放在 Mod 内容或基础发布目录内。");
+		OutError = LOCTEXT(
+		    "BadOutput",
+		    "Choose a valid timeout and an unused output path outside the Mod content and base release folders.");
 		return false;
 	}
 	return true;

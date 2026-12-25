@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModEnvEditor
+msgid ""
+msgstr ""
+"Project-Id-Version: ModEnvEditor\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectCategory,Mod|Behavior"
+msgid "Mod|Behavior"
+msgstr "Mod|行为"
+
+msgctxt "UObjectCategory,Mod|Event"
+msgid "Mod|Event"
+msgstr "Mod|事件"
+
+msgctxt "UObjectCategory,Mod|Extension"
+msgid "Mod|Extension"
+msgstr "Mod|扩展"
+
+msgctxt "UObjectCategory,Mod|Lifecycle"
+msgid "Mod|Lifecycle"
+msgstr "Mod|生命周期"
+
+msgctxt "UObjectCategory,Mod|Order"
+msgid "Mod|Order"
+msgstr "Mod|顺序"
+
+msgctxt "UObjectCategory,Mod|Service"
+msgid "Mod|Service"
+msgstr "Mod|服务"

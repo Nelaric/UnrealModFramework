@@ -19,12 +19,14 @@ FText UModDistributionProjectSettings::ValidateSettings() const
 		if (Name.Len() >= NAME_SIZE || Name != Name.TrimStartAndEnd() || Name.Contains(TEXT("[")) ||
 		    Name.Contains(TEXT("]")) || Name.Contains(TEXT("\n")) || Name.Contains(TEXT("\r")))
 		{
-			return LOCTEXT("InvalidProvider", "分发平台名称过长或含首尾空格、方括号、换行符。");
+			return LOCTEXT(
+			    "InvalidProvider",
+			    "The provider name is too long or contains leading or trailing spaces, brackets or line breaks.");
 		}
 		const FName Id(*Name);
 		if (Id.IsNone() || Names.Contains(Id))
 		{
-			return LOCTEXT("DuplicateProvider", "分发平台名称须唯一，且不能为 None。");
+			return LOCTEXT("DuplicateProvider", "Provider names must be unique and cannot be None.");
 		}
 		Names.Add(Id);
 	}

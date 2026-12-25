@@ -41,7 +41,8 @@ bool ReadProjectFile(FString& Text)
 	const FString Path = ProjectConfigPath();
 	if (FPaths::FileExists(Path) && !FFileHelper::LoadFileToString(Text, *Path))
 	{
-		ShowSettingsError(LOCTEXT("ReadFailed", "无法读取 Config/DefaultGameMod.ini，未保存 Mod 设置。"));
+		ShowSettingsError(
+		    LOCTEXT("ReadFailed", "Could not read Config/DefaultGameMod.ini. Mod settings were not saved."));
 		return false;
 	}
 	return true;
@@ -57,7 +58,8 @@ bool WriteProjectFile(const FString& Text)
 	    !Files.Move(*Path, *Temporary, true, false))
 	{
 		Files.Delete(*Temporary);
-		ShowSettingsError(LOCTEXT("WriteFailed", "无法保存 Config/DefaultGameMod.ini，请确认文件可写。"));
+		ShowSettingsError(
+		    LOCTEXT("WriteFailed", "Could not save Config/DefaultGameMod.ini. Make sure the file is writable."));
 		return false;
 	}
 	return true;

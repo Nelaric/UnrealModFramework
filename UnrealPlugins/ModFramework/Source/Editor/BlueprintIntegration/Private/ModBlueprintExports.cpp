@@ -70,7 +70,7 @@ bool ValidateHookPolicy(FCompilerResultsLog& Log, const UModBlueprintHookExport*
 	namespace Schema = Mod::ExportMetadata::Schema;
 	if (Entry->AllowedStages.IsEmpty())
 	{
-		ReportExportError(Log, Entry, LOCTEXT("MissingHookStage", "Hook 至少需要开放一个阶段。"));
+		ReportExportError(Log, Entry, LOCTEXT("MissingHookStage", "Enable at least one stage for this hook."));
 		return false;
 	}
 	const UEnum* StageEnum = StaticEnum<EModBlueprintHookStage>();
@@ -80,7 +80,8 @@ bool ValidateHookPolicy(FCompilerResultsLog& Log, const UModBlueprintHookExport*
 		const FString Name = StageEnum->GetNameStringByValue(static_cast<int64>(Stage));
 		if (!Schema::IsHookStage(TCHAR_TO_UTF8(*Name)) || Stages.Contains(Name))
 		{
-			ReportExportError(Log, Entry, LOCTEXT("InvalidHookStage", "开放阶段包含无效值或重复值。"));
+			ReportExportError(Log, Entry,
+			                  LOCTEXT("InvalidHookStage", "The enabled stages contain an invalid or duplicate value."));
 			return false;
 		}
 		Stages.Add(Name);
@@ -93,16 +94,19 @@ bool ValidateHookPolicy(FCompilerResultsLog& Log, const UModBlueprintHookExport*
 		const Schema::FHookOperationSpec* Spec = Schema::FindHookOperation(TCHAR_TO_UTF8(*Name));
 		if (!Spec || Operations.Contains(Operation))
 		{
-			ReportExportError(Log, Entry, LOCTEXT("InvalidHookOperation", "允许操作包含无效值或重复值。"));
+			ReportExportError(
+			    Log, Entry,
+			    LOCTEXT("InvalidHookOperation", "The allowed operations contain an invalid or duplicate value."));
 			return false;
 		}
 		Operations.Add(Operation);
 		const FString RequiredStage = UTF8_TO_TCHAR(Spec->Stage);
 		if (!Stages.Contains(RequiredStage))
 		{
-			ReportExportError(Log, Entry,
-			                  FText::Format(LOCTEXT("HookOperationNeedsStage", "Hook 操作 {0} 需要开放 {1} 阶段。"),
-			                                FText::FromString(Name), FText::FromString(RequiredStage)));
+			ReportExportError(
+			    Log, Entry,
+			    FText::Format(LOCTEXT("HookOperationNeedsStage", "The {0} hook operation requires the {1} stage."),
+			                  FText::FromString(Name), FText::FromString(RequiredStage)));
 			return false;
 		}
 	}
@@ -124,12 +128,12 @@ bool ValidateDisplayName(const UBlueprint* Blueprint, const UClass* EntryClass, 
 	const FString ExportName = MakeExportName(EntryClass, DisplayName);
 	if (!Blueprint || DisplayName.IsEmpty())
 	{
-		ErrorMessage = LOCTEXT("EmptyName", "名称不能为空");
+		ErrorMessage = LOCTEXT("EmptyName", "Enter a name.");
 		return false;
 	}
 	if (ExportName.Len() > FKismetNameValidator::GetMaximumNameLength())
 	{
-		ErrorMessage = LOCTEXT("NameTooLong", "加上 Mod 前缀后的名称不能超过 100 个字符");
+		ErrorMessage = LOCTEXT("NameTooLong", "The name including the Mod prefix cannot exceed 100 characters.");
 		return false;
 	}
 	if (!FName::IsValidXName(ExportName, INVALID_OBJECTNAME_CHARACTERS, &ErrorMessage))
@@ -139,14 +143,15 @@ bool ValidateDisplayName(const UBlueprint* Blueprint, const UClass* EntryClass, 
 	UEdGraph* Graph = Entry ? Entry->GetImplementationGraph() : nullptr;
 	if (Graph && !Entry->OwnsGraph(Graph))
 	{
-		ErrorMessage = LOCTEXT("InvalidGraphOwner", "此声明没有独立持有实现图，请重新创建声明");
+		ErrorMessage = LOCTEXT("InvalidGraphOwner",
+		                       "This declaration does not own its implementation graph. Recreate the declaration.");
 		return false;
 	}
 	const FName TargetName(*ExportName);
 	if (const UModBlueprintExports* Exports = UModBlueprintExports::Find(Blueprint);
 	    Exports && HasExportName(Exports, Entry, TargetName))
 	{
-		ErrorMessage = LOCTEXT("DuplicateName", "此导出名称已被使用，请输入其他名称");
+		ErrorMessage = LOCTEXT("DuplicateName", "This export name is already in use. Enter a different name.");
 		return false;
 	}
 	FKismetNameValidator Validator(Blueprint, Entry ? Entry->GetExportName() : NAME_None);
@@ -158,7 +163,7 @@ bool ValidateDisplayName(const UBlueprint* Blueprint, const UClass* EntryClass, 
 	}
 	if (Graph && !Graph->Rename(*ExportName, Graph->GetOuter(), REN_Test))
 	{
-		ErrorMessage = LOCTEXT("GraphNameUnavailable", "此实现图名称不可用");
+		ErrorMessage = LOCTEXT("GraphNameUnavailable", "This implementation graph name is unavailable.");
 		return false;
 	}
 	ErrorMessage = FText::GetEmpty();
@@ -250,8 +255,9 @@ void GenerateFunctionGraph(FKismetCompilerContext* CompilerContext, const UModBl
 {
 	if (!Entry->OwnsGraph(SourceGraph))
 	{
-		ReportExportError(CompilerContext->MessageLog, Entry,
-		                  LOCTEXT("InvalidImplementationGraph", "声明未独立持有有效的实现图。"));
+		ReportExportError(
+		    CompilerContext->MessageLog, Entry,
+		    LOCTEXT("InvalidImplementationGraph", "The declaration does not own a valid implementation graph."));
 		return;
 	}
 	const FName ExportName = Entry->GetExportName();
@@ -260,19 +266,22 @@ void GenerateFunctionGraph(FKismetCompilerContext* CompilerContext, const UModBl
 	    FunctionName.Len() > FKismetNameValidator::GetMaximumNameLength() ||
 	    !FName::IsValidXName(FunctionName, INVALID_OBJECTNAME_CHARACTERS))
 	{
-		ReportExportError(CompilerContext->MessageLog, Entry, LOCTEXT("InvalidExportName", "声明名称无效。"));
+		ReportExportError(CompilerContext->MessageLog, Entry,
+		                  LOCTEXT("InvalidExportName", "The declaration name is invalid."));
 		return;
 	}
 	if (const UModBlueprintExports* Exports = UModBlueprintExports::Find(Entry->GetTypedOuter<UBlueprint>());
 	    Exports && HasExportName(Exports, Entry, ExportName))
 	{
-		ReportExportError(CompilerContext->MessageLog, Entry, LOCTEXT("DuplicateExportName", "声明名称重复。"));
+		ReportExportError(CompilerContext->MessageLog, Entry,
+		                  LOCTEXT("DuplicateExportName", "The declaration name is already in use."));
 		return;
 	}
 	UEdGraph* GeneratedGraph = CompilerContext->SpawnIntermediateFunctionGraph(FunctionName, nullptr, false);
 	if (!GeneratedGraph)
 	{
-		ReportExportError(CompilerContext->MessageLog, Entry, LOCTEXT("CompileGraphFailed", "无法生成编译函数图。"));
+		ReportExportError(CompilerContext->MessageLog, Entry,
+		                  LOCTEXT("CompileGraphFailed", "Could not generate the function graph for compilation."));
 		return;
 	}
 	const TArray<UEdGraphNode*> DefaultNodes = GeneratedGraph->Nodes;
@@ -520,7 +529,7 @@ bool UModBlueprintExports::CanAddEntry(const UBlueprint* Blueprint, TSubclassOf<
 	    (bEvent ? !Blueprint->SupportsEventGraphs() && !Blueprint->SupportsFunctions()
 	            : !Blueprint->SupportsFunctions()))
 	{
-		ErrorMessage = LOCTEXT("UnsupportedBlueprintType", "当前蓝图类型不能创建此类导出声明");
+		ErrorMessage = LOCTEXT("UnsupportedBlueprintType", "This Blueprint type does not support this kind of export.");
 		return false;
 	}
 	return ValidateDisplayName(Blueprint, EntryClass.Get(), nullptr, DisplayName, ErrorMessage);
@@ -545,7 +554,7 @@ UModBlueprintAPIExport* UModBlueprintExports::AddAPI(UBlueprint* Blueprint, cons
 	Entry->ImplementationGraph = CreateImplementationGraph(Blueprint, Entry);
 	if (!Entry->ImplementationGraph)
 	{
-		ErrorMessage = LOCTEXT("CreateGraphFailed", "无法创建实现图");
+		ErrorMessage = LOCTEXT("CreateGraphFailed", "Could not create the implementation graph.");
 		return nullptr;
 	}
 	APIs.Add(Entry);
@@ -592,7 +601,7 @@ UModBlueprintHookExport* UModBlueprintExports::AddHook(UBlueprint* Blueprint, co
 	Entry->OriginalGraph = CreateImplementationGraph(Blueprint, Entry);
 	if (!Entry->OriginalGraph)
 	{
-		ErrorMessage = LOCTEXT("CreateGraphFailed", "无法创建实现图");
+		ErrorMessage = LOCTEXT("CreateGraphFailed", "Could not create the implementation graph.");
 		return nullptr;
 	}
 	Hooks.Add(Entry);
@@ -685,7 +694,7 @@ UModBlueprintExports::FSearchData UModBlueprintExports::HandleGatherSearchData(c
 	{
 		return Data;
 	}
-	Data.Datas.Emplace(FFindInBlueprintSearchTags::FiB_Name, LOCTEXT("ExportsSearchName", "蓝图Mod导出"));
+	Data.Datas.Emplace(FFindInBlueprintSearchTags::FiB_Name, LOCTEXT("ExportsSearchName", "Blueprint Mod Exports"));
 	const auto AddGroup = [&Data](const FText& Title, const auto& Entries)
 	{
 		TUniquePtr<FSearchArrayData> Group = MakeUnique<FSearchArrayData>();

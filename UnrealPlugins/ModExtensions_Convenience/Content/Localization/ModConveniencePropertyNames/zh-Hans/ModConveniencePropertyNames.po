@@ -1,0 +1,389 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModConveniencePropertyNames
+msgid ""
+msgstr ""
+"Project-Id-Version: ModConveniencePropertyNames\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectDisplayNames,ModAnimationContentSlot"
+msgid "Mod Animation Content Slot"
+msgstr "Mod 动画内容槽"
+
+msgctxt "UObjectDisplayNames,ModAnimationContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModAnimationContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModAnimationContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModContentSlot"
+msgid "Mod Content Slot"
+msgstr "Mod 内容槽"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:Apply"
+msgid "Apply"
+msgstr "应用"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:ApplyDefault"
+msgid "Apply Default"
+msgstr "应用默认值"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:GetCandidates"
+msgid "Get Candidates"
+msgstr "获取候选项"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:GetModId"
+msgid "Get Mod ID"
+msgstr "获取 Mod ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:IsApplied"
+msgid "Is Applied"
+msgstr "是否已应用"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:IsBound"
+msgid "Is Bound"
+msgstr "是否已绑定"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:IsOverridden"
+msgid "Is Overridden"
+msgstr "是否已覆盖"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:IsReady"
+msgid "Is Ready"
+msgstr "是否就绪"
+
+msgctxt "UObjectDisplayNames,ModContentSlot:RemoveBind"
+msgid "Remove Bind"
+msgstr "解除绑定"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary"
+msgid "Mod Content Slot Library"
+msgstr "Mod 内容槽函数库"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateAnimationBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateAnimationBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateAnimationBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateBrushMaterialBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateBrushMaterialBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateBrushMaterialBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateBrushTextureBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateBrushTextureBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateBrushTextureBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateDecalMaterialBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateDecalMaterialBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateDecalMaterialBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialBinding:ElementIndex"
+msgid "Element Index"
+msgstr "元素索引"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialByNameBinding:MaterialSlot"
+msgid "Material Slot"
+msgstr "材质槽"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialByNameBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialByNameBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateMaterialByNameBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateParticleSystemBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateParticleSystemBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateParticleSystemBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateSkeletalMeshBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateSkeletalMeshBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateSkeletalMeshBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateSoundBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateSoundBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateSoundBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateStaticMeshBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateStaticMeshBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateStaticMeshBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateTextureParameterBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateTextureParameterBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateTextureParameterBinding:ParameterName"
+msgid "Parameter Name"
+msgstr "参数名称"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateTextureParameterBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateVariableBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateVariableBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateVariableBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModContentSlotLibrary:CreateVariableBinding:Variable"
+msgid "Variable"
+msgstr "变量"
+
+msgctxt "UObjectDisplayNames,ModMaterialContentSlot"
+msgid "Mod Material Content Slot"
+msgstr "Mod 材质内容槽"
+
+msgctxt "UObjectDisplayNames,ModMaterialContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModMaterialContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModMaterialContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlot"
+msgid "Mod Niagara Content Slot"
+msgstr "Mod Niagara 内容槽"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlotLibrary"
+msgid "Mod Niagara Content Slot Library"
+msgstr "Mod Niagara 内容槽函数库"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlotLibrary:CreateNiagaraSystemBinding:OnChanged"
+msgid "On Changed"
+msgstr "变更时"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlotLibrary:CreateNiagaraSystemBinding:OnChangedSimple"
+msgid "On Changed Simple"
+msgstr "变更时（无参数）"
+
+msgctxt "UObjectDisplayNames,ModNiagaraContentSlotLibrary:CreateNiagaraSystemBinding:SlotId"
+msgid "Slot Id"
+msgstr "内容槽 ID"
+
+msgctxt "UObjectDisplayNames,ModObjectContentSlot"
+msgid "Mod Object Content Slot"
+msgstr "Mod 对象内容槽"
+
+msgctxt "UObjectDisplayNames,ModObjectContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModObjectContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModObjectContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModParticleSystemContentSlot"
+msgid "Mod Particle System Content Slot"
+msgstr "Mod 粒子系统内容槽"
+
+msgctxt "UObjectDisplayNames,ModParticleSystemContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModParticleSystemContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModParticleSystemContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModSkeletalMeshContentSlot"
+msgid "Mod Skeletal Mesh Content Slot"
+msgstr "Mod 骨骼网格体内容槽"
+
+msgctxt "UObjectDisplayNames,ModSkeletalMeshContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModSkeletalMeshContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModSkeletalMeshContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModSoundContentSlot"
+msgid "Mod Sound Content Slot"
+msgstr "Mod 声音内容槽"
+
+msgctxt "UObjectDisplayNames,ModSoundContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModSoundContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModSoundContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModStaticMeshContentSlot"
+msgid "Mod Static Mesh Content Slot"
+msgstr "Mod 静态网格体内容槽"
+
+msgctxt "UObjectDisplayNames,ModStaticMeshContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModStaticMeshContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModStaticMeshContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModTexture2DContentSlot"
+msgid "Mod Texture 2DContent Slot"
+msgstr "Mod 二维纹理内容槽"
+
+msgctxt "UObjectDisplayNames,ModTexture2DContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModTexture2DContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModTexture2DContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"
+
+msgctxt "UObjectDisplayNames,ModTextureContentSlot"
+msgid "Mod Texture Content Slot"
+msgstr "Mod 纹理内容槽"
+
+msgctxt "UObjectDisplayNames,ModTextureContentSlot:Get"
+msgid "Get"
+msgstr "获取"
+
+msgctxt "UObjectDisplayNames,ModTextureContentSlot:GetApplied"
+msgid "Get Applied"
+msgstr "获取已应用值"
+
+msgctxt "UObjectDisplayNames,ModTextureContentSlot:GetDefault"
+msgid "Get Default"
+msgstr "获取默认值"

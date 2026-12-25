@@ -82,8 +82,8 @@ void AddAssetReferenceActions(UToolMenu* Menu, const FString& SDK)
 				    continue;
 			    }
 			    const FName Id(*(TEXT("ModAsset.") + Executor + (bSoft ? TEXT(".Soft") : TEXT(".Hard"))));
-			    const FText Title = FText::Format(bSoft ? LOCTEXT("CopySoftAsset", "复制 {0} 软引用")
-			                                            : LOCTEXT("CopyHardAsset", "复制 {0} 硬引用"),
+			    const FText Title = FText::Format(bSoft ? LOCTEXT("CopySoftAsset", "Copy {0} Soft Reference")
+			                                            : LOCTEXT("CopyHardAsset", "Copy {0} Hard Reference"),
 			                                      Language);
 			    Menu->FindOrAddSection(TEXT("ModAssetReferences"))
 			        .AddMenuEntry(Id, Title, FText::FromString(Code), FSlateIcon(),
@@ -181,7 +181,9 @@ bool ChoosePackageRequest(FModPackageRequest& OutRequest)
 	}
 	if (Options.IsEmpty())
 	{
-		ReportFailure(LOCTEXT("MissingCookPlatform", "找不到可用的资源目标。请安装 UE 平台支持和对应的 SDK。"));
+		ReportFailure(
+		    LOCTEXT("MissingCookPlatform",
+		            "No asset targets are available. Install UE platform support and the corresponding SDK."));
 		return false;
 	}
 	if (!Initial)
@@ -209,7 +211,7 @@ bool ChoosePackageRequest(FModPackageRequest& OutRequest)
 	        .InitiallySelectedItem(Initial)
 	        .OnGenerateWidget_Lambda([](FChoice Choice) { return SNew(STextBlock).Text(Choice->Label); })
 	        .OnSelectionChanged_Lambda(Select)[Label];
-	SCustomDialog::FButton Package(LOCTEXT("BuildForTarget", "打包 Mod"));
+	SCustomDialog::FButton Package(LOCTEXT("BuildForTarget", "Package Mod"));
 	Package.SetPrimary(true).SetIsEnabled(TAttribute<bool>::CreateLambda(
 	    [Picker]
 	    {
@@ -217,12 +219,12 @@ bool ChoosePackageRequest(FModPackageRequest& OutRequest)
 		    return Choice && Choice->Error.IsEmpty() && !Choice->Request.OutputFile.IsEmpty();
 	    }));
 	const auto Dialog = SNew(SCustomDialog)
-	                        .Title(LOCTEXT("CookTargetTitle", "选择 Mod 资源的目标平台"))
+	                        .Title(LOCTEXT("CookTargetTitle", "Select a Target Platform for Mod Assets"))
 	                        .ContentAreaPadding(FMargin(12))
 	                        .Content()[SNew(SVerticalBox) +
 	                                   SVerticalBox::Slot().AutoHeight()[SNew(SBox).WidthOverride(360.0f)[Picker]] +
 	                                   SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Preview]]
-	                        .Buttons({Package, SCustomDialog::FButton(LOCTEXT("CancelTarget", "取消"))});
+	                        .Buttons({Package, SCustomDialog::FButton(LOCTEXT("CancelTarget", "Cancel"))});
 	if (Dialog->ShowModal() != 0)
 	{
 		return false;
@@ -272,7 +274,7 @@ void FModPackageEditor::RegisterMenus()
 	const auto Plugin = IPluginManager::Get().GetModuleOwnerPlugin(TEXT("DevelopmentEditor"));
 	if (!Plugin)
 	{
-		ReportFailure(LOCTEXT("MissingSDKPlugin", "找不到 Mod SDK 插件目录。"));
+		ReportFailure(LOCTEXT("MissingSDKPlugin", "Could not find the Mod SDK plugin folder."));
 		return;
 	}
 
@@ -281,10 +283,10 @@ void FModPackageEditor::RegisterMenus()
 	    ->AddDynamicSection(TEXT("ModScriptAssets"),
 	                        FNewToolMenuDelegate::CreateLambda([SDK = Plugin->GetBaseDir()](UToolMenu* Menu)
 	                                                           { AddAssetReferenceActions(Menu, SDK); }));
-	const FText Label = LOCTEXT("PackageMod", "打包Mod");
+	const FText Label = LOCTEXT("PackageMod", "Package Mod");
 	FToolMenuSection& Section = RegisterModToolbarMenu(TEXT("ModPackaging"), Plugin->GetBaseDir(), Label, Label);
 	Section.AddMenuEntry(
-	    TEXT("ModPackaging"), Label, LOCTEXT("PackageModTip", "将当前 Mod 工程打包为 .mod 文件。"),
+	    TEXT("ModPackaging"), Label, LOCTEXT("PackageModTip", "Package the current Mod project as a .mod file."),
 	    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("MainFrame.PackageProject")),
 	    FUIAction(FExecuteAction::CreateRaw(this, &FModPackageEditor::StartPackaging),
 	              FCanExecuteAction::CreateLambda([this] { return !bStarting && !Process.IsValid(); })));
@@ -306,7 +308,7 @@ void FModPackageEditor::StartPackaging()
 	FEditorFileUtils::GetDirtyPackages(DirtyPackages, IgnoreNonProjectPackage);
 	if (!bSaved || !DirtyPackages.IsEmpty())
 	{
-		ReportFailure(LOCTEXT("SaveFailed", "无法保存 Mod 工程的资产。请查看输出日志。"));
+		ReportFailure(LOCTEXT("SaveFailed", "Could not save Mod project assets. See the Output Log for details."));
 		return;
 	}
 	FModPackageRequest Request;
@@ -325,7 +327,8 @@ void FModPackageEditor::StartPackaging()
 	    !FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
 		CloseProcess();
-		ReportFailure(LOCTEXT("PrepareFailed", "无法创建打包任务，请检查工程 Saved 目录权限。"));
+		ReportFailure(LOCTEXT("PrepareFailed",
+		                      "Could not create the packaging task. Check permissions on the project's Saved folder."));
 		return;
 	}
 	const FString LogFile = FPaths::Combine(WorkDirectory, TEXT("Editor.log"));
@@ -341,18 +344,19 @@ void FModPackageEditor::StartPackaging()
 	if (!Process.IsValid())
 	{
 		CloseProcess();
-		ReportFailure(LOCTEXT("LaunchFailed", "无法启动 Mod 打包进程，请查看输出日志。"));
+		ReportFailure(
+		    LOCTEXT("LaunchFailed", "Could not start the packaging process. See the Output Log for details."));
 		return;
 	}
 	PendingLog.Reset();
 	Deadline = FPlatformTime::Seconds() + Request.TimeoutMinutes * 60.0;
-	FNotificationInfo Info(Request.CookTarget ? FText::Format(LOCTEXT("Cooking", "正在为 {0} 打包 Mod…"),
+	FNotificationInfo Info(Request.CookTarget ? FText::Format(LOCTEXT("Cooking", "Packaging Mod for {0}…"),
 	                                                          CookTargetLabel(*Request.CookTarget))
-	                                          : LOCTEXT("Packaging", "正在打包 Mod…"));
+	                                          : LOCTEXT("Packaging", "Packaging Mod…"));
 	Info.bFireAndForget = false;
 	Info.bUseThrobber = true;
 	Info.bUseSuccessFailIcons = true;
-	Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "取消打包"), FText::GetEmpty(),
+	Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "Cancel Packaging"), FText::GetEmpty(),
 	                           FSimpleDelegate::CreateRaw(this, &FModPackageEditor::Cancel));
 	Notification = FSlateNotificationManager::Get().AddNotification(Info);
 	if (TSharedPtr<SNotificationItem> Item = Notification.Pin())
@@ -384,7 +388,9 @@ bool FModPackageEditor::Tick(float DeltaTime)
 		{
 			FPlatformProcess::TerminateProc(Process, true);
 			CloseProcess();
-			Finish(LOCTEXT("TimedOut", "Mod 打包超时，已停止进程。请查看任务日志。"), false);
+			Finish(
+			    LOCTEXT("TimedOut", "Mod packaging timed out. The process was stopped. See the task log for details."),
+			    false);
 			TickHandle.Reset();
 			return false;
 		}
@@ -413,13 +419,13 @@ bool FModPackageEditor::Tick(float DeltaTime)
 	                      FPaths::FileExists(OutputFile);
 	if (bSuccess)
 	{
-		Finish(FText::Format(LOCTEXT("Completed", "Mod 打包完成：{0}"), FText::FromString(OutputFile)), true);
+		Finish(FText::Format(LOCTEXT("Completed", "Mod packaged to {0}"), FText::FromString(OutputFile)), true);
 	}
 	else
 	{
 		UE_LOG(LogModPackageEditor, Error, TEXT("Mod packaging failed (%d): %s. Log: %s/Editor.log"), Code, *Error,
 		       *WorkDirectory);
-		Finish(LOCTEXT("Failed", "Mod 打包失败。请查看输出日志中的错误与任务日志路径。"), false);
+		Finish(LOCTEXT("Failed", "Mod packaging failed. See the Output Log for errors and the task log path."), false);
 	}
 	TickHandle.Reset();
 	return false;
@@ -441,7 +447,7 @@ void FModPackageEditor::Cancel()
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	TickHandle.Reset();
 	CloseProcess();
-	Finish(LOCTEXT("Cancelled", "Mod 打包已取消。任务日志保留在 Saved/ModPackaging。"), false);
+	Finish(LOCTEXT("Cancelled", "Mod packaging cancelled. Task logs are in Saved/ModPackaging."), false);
 }
 
 void FModPackageEditor::CloseProcess()
@@ -468,7 +474,8 @@ void FModPackageEditor::Finish(const FText& Message, bool bSuccess)
 	{
 		const FString Directory = bSuccess ? FPaths::GetPath(OutputFile) : WorkDirectory;
 		Item->SetHyperlink(FSimpleDelegate::CreateLambda([Directory] { FPlatformProcess::ExploreFolder(*Directory); }),
-		                   bSuccess ? LOCTEXT("OpenOutput", "打开输出目录") : LOCTEXT("OpenLogs", "打开日志目录"));
+		                   bSuccess ? LOCTEXT("OpenOutput", "Open Output Folder")
+		                            : LOCTEXT("OpenLogs", "Open Log Folder"));
 		Item->SetText(Message);
 		Item->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 		Item->SetExpireDuration(bSuccess ? 8.0f : 15.0f);

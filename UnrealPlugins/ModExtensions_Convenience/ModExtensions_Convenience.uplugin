@@ -19,6 +19,20 @@
 			"Enabled": true
 		}
 	],
+	"LocalizationTargets": [
+		{
+			"Name": "ModConvenienceEditor",
+			"LoadingPolicy": "Editor"
+		},
+		{
+			"Name": "ModConveniencePropertyNames",
+			"LoadingPolicy": "PropertyNames"
+		},
+		{
+			"Name": "ModConvenienceToolTips",
+			"LoadingPolicy": "ToolTips"
+		}
+	],
 	"Modules": [
 		{
 			"Name": "ModConvenienceEditor",

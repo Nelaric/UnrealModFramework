@@ -1,0 +1,269 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModEnvToolTips
+msgid ""
+msgstr ""
+"Project-Id-Version: ModEnvToolTips\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectToolTips,EModExtensionOperation"
+msgid "A requested modification of one generated Hook value."
+msgstr "对生成的 Hook 值请求执行的操作。"
+
+msgctxt "UObjectToolTips,EModExtensionOperation.Cancel"
+msgid "Returns a cancellation result."
+msgstr "返回取消结果。"
+
+msgctxt "UObjectToolTips,EModExtensionOperation.ModifyInputs"
+msgid "Replaces the next input."
+msgstr "替换下一步的输入。"
+
+msgctxt "UObjectToolTips,EModExtensionOperation.ModifyResult"
+msgid "Replaces the returned value."
+msgstr "替换返回值。"
+
+msgctxt "UObjectToolTips,EModExtensionOperation.Observe"
+msgid "Observation only."
+msgstr "仅观察，不修改数据。"
+
+msgctxt "UObjectToolTips,EModExtensionOperation.Replace"
+msgid "Supplies the sole Core replacement."
+msgstr "提供唯一的核心替换实现。"
+
+msgctxt "UObjectToolTips,EModExtensionStage"
+msgid "A game-thread callback stage in the World extension bus."
+msgstr "世界扩展总线在游戏线程上的回调阶段。"
+
+msgctxt "UObjectToolTips,EModExtensionStage.Event"
+msgid "A read-only notification."
+msgstr "仅发送只读通知。"
+
+msgctxt "UObjectToolTips,EModExtensionStage.On"
+msgid "Replaces the original operation through a typed Mod function."
+msgstr "通过指定类型的 Mod 函数替换原操作。"
+
+msgctxt "UObjectToolTips,EModExtensionStage.Post"
+msgid "After successful execution."
+msgstr "在原操作成功后执行。"
+
+msgctxt "UObjectToolTips,EModExtensionStage.Pre"
+msgid "Before original execution."
+msgstr "在原操作之前执行。"
+
+msgctxt "UObjectToolTips,EModHookAction"
+msgid "Selects the effect of a typed Blueprint Hook override."
+msgstr "选择蓝图 Hook 覆写产生的效果。"
+
+msgctxt "UObjectToolTips,EModHookAction.Cancel"
+msgid "End an authorized Pre Hook with the supplied output."
+msgstr "使用指定输出结束获准取消的 Pre Hook。"
+
+msgctxt "UObjectToolTips,EModHookAction.Continue"
+msgid "Preserve the input or the result returned by Next."
+msgstr "保留原输入或 Next 返回的结果。"
+
+msgctxt "UObjectToolTips,EModHookAction.Replace"
+msgid "Use the output pin according to the current Hook stage."
+msgstr "按当前 Hook 阶段使用输出引脚的值。"
+
+msgctxt "UObjectToolTips,ModAPIHostSubsystem"
+msgid "Owns the generated API registry for one game instance."
+msgstr "管理当前游戏实例生成的 API 注册表。"
+
+msgctxt "UObjectToolTips,ModBehavior"
+msgid "@brief A Mod behavior in the World that authorized it.\n@details A bound wrapper can outlive its binding. Resolve its current\ntarget before each call. Callback-borrowed views expire on return."
+msgstr "仅在授权的世界中执行的 Mod 行为。使用绑定前请解析当前目标。"
+
+msgctxt "UObjectToolTips,ModBehavior:CallbackOrder"
+msgid "@brief Per-override order keyed by the published display name, for\nexample Hook_PreDamage."
+msgstr "按公开显示名称指定覆写顺序，例如 Hook_PreDamage。"
+
+msgctxt "UObjectToolTips,ModBehavior:UnbindEvent"
+msgid "@brief Requests removal of this behavior's Event subscription on Game\nThread.\n@param Token Token supplied for the current operation."
+msgstr "在游戏线程上请求取消此行为的事件订阅。\n@param Token 注册时返回的订阅令牌。"
+
+msgctxt "UObjectToolTips,ModCallbackOrder"
+msgid "@brief Ordering for one implemented Hook or Event. Each entry uses the\npublished Hook or Event name."
+msgstr "按公开名称指定已实现的 Hook 或事件的回调顺序。"
+
+msgctxt "UObjectToolTips,ModCallbackOrder:After"
+msgid "Run after these participating Mods."
+msgstr "在这些 Mod 之后运行。"
+
+msgctxt "UObjectToolTips,ModCallbackOrder:Before"
+msgid "Run before these participating Mods."
+msgstr "在这些 Mod 之前运行。"
+
+msgctxt "UObjectToolTips,ModCallbackOrder:Priority"
+msgid "Lower priorities run first unless the graph imposes an explicit order."
+msgstr "未指定显式顺序时，数值较小的回调先执行。"
+
+msgctxt "UObjectToolTips,ModExtensionLibrary"
+msgid "Registers generated extension callbacks for cooked Mod Blueprints."
+msgstr "为已 Cook 的 Mod 蓝图注册生成的扩展回调。"
+
+msgctxt "UObjectToolTips,ModExtensionLibrary:AcquireModService"
+msgid "@brief Acquires a declared service for generated SDK calls.\n@param Owner The current Mod instance.\n@param Id The service ID declared by the consuming package.\n@param TypeId The generated World interface ID.\n@param Signature The generated calling table signature.\n@param Context Receives the owner-bound context token.\n@param Object Receives the revocable service object token.\n@return True when this Mod is authorized to use the service.\n@post Both opaque output tokens are zero on failure.\n@details Use the tokens within the issuing World until revocation."
+msgstr "获取已声明的服务，供生成的 SDK 接口调用。"
+
+msgctxt "UObjectToolTips,ModExtensionLibrary:NextModHook"
+msgid "@brief Continues the current wrapping Hook with its existing input.\n@param Owner The behavior instance running the Hook.\n@return Zero on success, a host error, or -1 if dispatch is absent.\n@pre Call exactly once, on the Game Thread in the active On wrapper."
+msgstr "使用现有输入继续执行当前包装式 Hook。成功返回 0，失败返回宿主错误码，无分派器时返回 -1。"
+
+msgctxt "UObjectToolTips,ModExtensionLibrary:ProvideModService"
+msgid "@brief Provides a named World service during On Mod Register.\n@param Owner The host-created instance that owns the provider.\n@param Id The service ID declared by consuming packages.\n@param TypeId The generated World interface ID.\n@param Signature The interface's generated service signature.\n@param Version The provided service version in major.minor.patch form.\n@param Permission Host grant for the provider and consumers, or None.\n@param Instance The service object implementing the generated interface.\n@return Zero on success, a host error, or -1 if the call lacks a\nvalid owner, Game Thread context or installed bridge."
+msgstr "在注册 Mod 时为当前世界提供命名服务。\n@param Id 使用者声明的服务 ID。\n@param Version 三段式版本号。\n@param Permission 宿主授予服务提供者和使用者的权限，或 None。"
+
+msgctxt "UObjectToolTips,ModExtensionLibrary:RegisterModExtension"
+msgid "@brief Registers a synchronous function on the game thread.\n@param Owner The host-created Mod instance.\n@param Id Stable generated Hook or Event ID.\n@param Key Stable identifier within the owner and stage.\n@param Function Name of the matching Blueprint function.\n@param Stage Pre, Post, On, or Event.\n@param Operation The requested change or observation.\n@param Priority Lower values run first when unconstrained.\n@param Before Mod IDs this callback precedes.\n@param After Mod IDs that precede this callback.\n@param CancelValue The complete result on cancellation.\n@param Token Receives the subscription token on success.\n@return Zero on success, a host error, or -1 if the call lacks a\nvalid owner, Game Thread context or installed bridge."
+msgstr "在游戏线程上注册同步回调。\n@param Owner 宿主创建的 Mod 实例。\n@param Id 稳定的 Hook 或事件 ID。\n@param Key 在所属实例和阶段内唯一的标识。\n@param Function 匹配的蓝图函数名。\n@param Stage Pre、Post、On 或 Event。\n@param Operation 观察或修改操作。\n@param Priority 未指定顺序时，较小的值先执行。\n@param Before 在这些 Mod 之前执行。\n@param After 在这些 Mod 之后执行。\n@param CancelValue 取消时的完整结果。\n@param Token 接收注册成功后生成的订阅令牌。\n@return 成功返回 0，失败返回宿主错误码或 -1。"
+
+msgctxt "UObjectToolTips,ModExtensionLibrary:UnregisterModExtension"
+msgid "@brief Requests unsubscription on the game thread.\n@param Owner The Mod that owns the subscription.\n@param Token The token returned by registration."
+msgstr "在游戏线程上请求取消订阅。\n@param Owner 拥有订阅的 Mod。\n@param Token 注册时返回的令牌。"
+
+msgctxt "UObjectToolTips,ModExtensionLibrary:WithdrawModService"
+msgid "@brief Withdraws a service owned by the current Mod.\n@param Owner Host-created Mod instance that published the service.\n@param Id Service ID in the owner's World.\n@details Dispatches on the Game Thread. Consumers lose the binding\nwhen the host revokes access to the named service."
+msgstr "在游戏线程上注销当前 Mod 在所属世界中提供的服务。"
+
+msgctxt "UObjectToolTips,ModExtensionSubsystem"
+msgid "Prepares and owns the extension plan for a single game World."
+msgstr "为单个游戏世界准备并管理扩展方案。"
+
+msgctxt "UObjectToolTips,ModExtensionToken"
+msgid "Opaque subscription identity scoped to its issuing Mod and World."
+msgstr "仅在签发它的 Mod 和世界中有效的订阅标识。"
+
+msgctxt "UObjectToolTips,ModHostExtensionLibrary"
+msgid "@brief Cooked dispatch entry points for generated host Blueprints.\n@details Pass the declaration name without a channel prefix. The\nhelper selects the Hook or Event channel in the source's World.\n\n@par Results\nResults are usable on success. A Hook can also report committed\neffects on failure. A queued Event's success means acceptance."
+msgstr "宿主蓝图的运行时分派入口。传入不带通道前缀的声明名称。"
+
+msgctxt "UObjectToolTips,ModInstance"
+msgid "@brief Host-created entry point for one Mod lifecycle instance.\n@details World-scoped instances use their assigned World. Package-scoped\ninstances use the World of their owning GameInstance.\n\n@par Threading\nLifecycle and binding operations run on the Game Thread."
+msgstr "宿主创建的 Mod 生命周期入口。世界级实例使用指定世界，包级实例使用所属游戏实例的世界。"
+
+msgctxt "UObjectToolTips,ModInstance:ExecuteOnModBeforeUnload"
+msgid "Notifies the instance while its package content is still mounted."
+msgstr "在包内容仍处于挂载状态时通知实例。"
+
+msgctxt "UObjectToolTips,ModInstance:ExecuteOnModBind"
+msgid "Dispatches binding after the World's providers have registered."
+msgstr "世界中的服务提供者注册后执行绑定。"
+
+msgctxt "UObjectToolTips,ModInstance:ExecuteOnModLoadCompleted"
+msgid "@brief Reports a mount result on the Game Thread.\n@param Result Completed startup or manual load attempt."
+msgstr "在游戏线程上报告挂载结果。\n@param Result 启动扫描或手动加载的结果。"
+
+msgctxt "UObjectToolTips,ModInstance:ExecuteOnModRegister"
+msgid "Dispatches registration while the World plan is preparing."
+msgstr "准备世界扩展方案时执行注册。"
+
+msgctxt "UObjectToolTips,ModInstance:ExecuteOnModWorldClosing"
+msgid "Releases resources specific to a World while its cleanup context is active."
+msgstr "在世界清理上下文仍有效时释放世界专属资源。"
+
+msgctxt "UObjectToolTips,ModInstance:ExecuteOnModWorldReady"
+msgid "Called after the World plan and its service bindings have been published."
+msgstr "世界扩展方案及其服务绑定发布后调用。"
+
+msgctxt "UObjectToolTips,ModInstance:GetModGuid"
+msgid "@brief Gets the GUID of the package bound to this instance.\n@pre Call on the Game Thread.\n@return The archive GUID, or an invalid GUID for legacy and unbound\ninstances."
+msgstr "在游戏线程上获取实例绑定包的 GUID。旧版或未绑定实例返回无效 GUID。"
+
+msgctxt "UObjectToolTips,ModInstanceSubSystem"
+msgid "An independently authored global service for the game session."
+msgstr "在游戏会话内独立实现的全局服务。"
+
+msgctxt "UObjectToolTips,ModLoadNotification"
+msgid "Blueprint payload describing the outcome of one Mod mount attempt."
+msgstr "向蓝图报告一次 Mod 挂载的结果。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:ErrorCode"
+msgid "Stable ModLoader error code, zero on success."
+msgstr "ModLoader 的稳定错误代码，成功时为零。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:InputName"
+msgid "Name of the archive or of the directory that could not be scanned."
+msgstr "归档名称或扫描失败的目录名称。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:ModId"
+msgid "Lowercase GUID digits for v6 or the legacy ID, when available."
+msgstr "可用时返回 v6 的小写 GUID 数字串或旧版 ID。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:Reason"
+msgid "Failure reason supplied by ModLoader."
+msgstr "ModLoader 提供的失败原因。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:Version"
+msgid "The version read from the archive, when available."
+msgstr "从归档中读取的版本。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:bAlreadyMounted"
+msgid "Whether the same package revision was present before this operation."
+msgstr "操作前是否已经挂载同一修订版的包。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:bStartup"
+msgid "Whether the result came from the configured startup scan."
+msgstr "结果是否来自启动扫描。"
+
+msgctxt "UObjectToolTips,ModLoadNotification:bSucceeded"
+msgid "Whether the mount succeeded or was already present."
+msgstr "挂载是否成功，或此包是否已存在。"
+
+msgctxt "UObjectToolTips,ModPayloadObject"
+msgid "Read-only object tokens valid only for the callback that supplied them."
+msgstr "只读对象令牌，仅在提供此令牌的回调期间有效。"
+
+msgctxt "UObjectToolTips,ModServiceBuffer"
+msgid "@brief Data-only SDK value. No callback, receiver or object pointer is\nserialized into a buffer."
+msgstr "仅存放数据的 SDK 值，不序列化回调、接收者或对象指针。"
+
+msgctxt "UObjectToolTips,ModServiceCompletion"
+msgid "@brief A provider can retain this capability across frames. Closing the\nrequest invalidates every copy."
+msgstr "服务提供者可跨帧保留此对象。请求关闭时所有副本失效。"
+
+msgctxt "UObjectToolTips,ModServiceCompletion:Complete"
+msgid "@brief Return a result matching the method's declared output.\n@param Value Typed value from the generated Blueprint pin.\n@return True when the result was accepted exactly once."
+msgstr "返回与方法声明相符的结果。\n@param Value 生成的蓝图引脚提供的类型化值。"
+
+msgctxt "UObjectToolTips,ModServiceCompletion:CompleteWithoutValue"
+msgid "Complete a method whose declared output is void."
+msgstr "完成没有返回值的方法。"
+
+msgctxt "UObjectToolTips,ModServiceCompletion:Fail"
+msgid "Finish the pending call without returning a value."
+msgstr "结束待处理的调用，不返回结果。"
+
+msgctxt "UObjectToolTips,ModServiceHandle"
+msgid "A non-owning service registration. Copies expire with the provider."
+msgstr "不持有服务的注册句柄。服务提供者失效时，所有副本随之失效。"
+
+msgctxt "UObjectToolTips,ModServiceLibrary"
+msgid "@brief Only SDK-generated service nodes construct the v1 projection.\nModEnv authenticates every request."
+msgstr "仅供 SDK 生成的服务节点构造调用数据。ModEnv 会验证每个请求。"
+
+msgctxt "UObjectToolTips,ModServiceLibrary:GetServiceCompletion"
+msgid "@brief Capture the current asynchronous provider's completion before\nscheduling delayed work.\n@return A request capability, or null outside async delivery."
+msgstr "在安排延迟工作前获取当前异步服务的完成对象。仅在异步调用期间有效。"
+
+msgctxt "UObjectToolTips,ModServiceLibrary:WithdrawService"
+msgid "@brief Withdraw an automatic implementation owned by this receiver.\n@param Service Published name of the service.\n@return True if this receiver owned the withdrawn binding."
+msgstr "注销此接收者拥有的自动服务实现。\n@param Service 公开的服务名称。\n@return 成功移除此接收者的绑定时返回 true。"
+
+msgctxt "UObjectToolTips,ModServiceRequest"
+msgid "@brief Internal proxy for an asynchronous typed call. Its delegates run\nonly in the original caller frame."
+msgstr "异步调用的内部代理。仅在原调用者的执行上下文中触发委托。"
+
+msgctxt "UObjectToolTips,ModServiceRequest:Cancel"
+msgid "@brief Request cancellation from the original consumer. The terminal\nfailure is delivered by ModEnv."
+msgstr "由原调用者请求取消，ModEnv 将发送最终失败通知。"
+
+msgctxt "UObjectToolTips,ModServiceRequest:Completed"
+msgid "Successful terminal response."
+msgstr "请求成功结束时触发。"
+
+msgctxt "UObjectToolTips,ModServiceRequest:Failed"
+msgid "Rejected, cancelled or failed request."
+msgstr "请求遭拒、取消或失败时触发。"

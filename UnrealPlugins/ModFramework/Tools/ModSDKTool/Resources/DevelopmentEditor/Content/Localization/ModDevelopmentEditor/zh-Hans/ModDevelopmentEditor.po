@@ -1,0 +1,229 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModDevelopmentEditor
+msgid ""
+msgstr ""
+"Project-Id-Version: ModDevelopmentEditor\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "ModPackageBuilder,BadName"
+msgid "The Mod project name must start with a letter and contain at most 64 ASCII letters, digits or underscores."
+msgstr "Mod 工程名须以英文字母开头，且最多包含 64 个英文字母、数字或下划线。"
+
+msgctxt "ModPackageBuilder,BadOutput"
+msgid "Choose a valid timeout and an unused output path outside the Mod content and base release folders."
+msgstr "请使用有效的输出目录和超时设置。已有同名包不会覆盖，且输出不能放在 Mod 内容或基础发布目录内。"
+
+msgctxt "ModPackageBuilder,BadProject"
+msgid "Open the project to package. Its name must have a dedicated package root."
+msgstr "请打开要打包的工程。工程名须有独立包根。"
+
+msgctxt "ModPackageBuilder,BadTarget"
+msgid "Unsupported Mod asset target {0}."
+msgstr "不支持的 Mod 资源目标 {0}。"
+
+msgctxt "ModPackageBuilder,BadVersion"
+msgid "Enter a three-part Mod version, such as 1.0.0."
+msgstr "Mod 版本应为三段数字，例如 1.0.0。"
+
+msgctxt "ModPackageBuilder,InvalidRequest"
+msgid "Provide a complete Mod packaging request with a single string for cookTarget."
+msgstr "请提供完整的 Mod 打包请求，cookTarget 须为单个字符串。"
+
+msgctxt "ModPackageBuilder,MissingReleaseSDK"
+msgid "Install a game release SDK with packaging resources for this host."
+msgstr "请安装包含本机打包资源的游戏发行 SDK。"
+
+msgctxt "ModPackageBuilder,ProjectRequired"
+msgid "Open the standalone Mod project to package it."
+msgstr "请打开独立的 Mod 工程，并打包该工程。"
+
+msgctxt "ModPackageBuilder,UnexpectedCookTarget"
+msgid "Leave cookTarget empty when packaging with a cross-platform SDK."
+msgstr "跨平台 SDK 的打包请求中，cookTarget 须为空字符串。"
+
+msgctxt "ModPackageBuilder,UnsupportedHost"
+msgid "Package the Mod on Windows, macOS or Linux with the corresponding game SDK."
+msgstr "请在 Windows、macOS 或 Linux 上使用相应的游戏 SDK 打包。"
+
+msgctxt "ModPackageBuilder,VersionExhausted"
+msgid "No higher Mod version is available for this project."
+msgstr "无法为此工程分配更高的 Mod 版本。"
+
+msgctxt "ModPackageEditor,AndroidDevice"
+msgid "Android (ARM64)"
+msgstr "Android（ARM64）"
+
+msgctxt "ModPackageEditor,BuildForTarget"
+msgid "Package Mod"
+msgstr "打包 Mod"
+
+msgctxt "ModPackageEditor,Cancel"
+msgid "Cancel Packaging"
+msgstr "取消打包"
+
+msgctxt "ModPackageEditor,CancelTarget"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "ModPackageEditor,Cancelled"
+msgid "Mod packaging cancelled. Task logs are in Saved/ModPackaging."
+msgstr "Mod 打包已取消。任务日志保留在 Saved/ModPackaging。"
+
+msgctxt "ModPackageEditor,Completed"
+msgid "Mod packaged to {0}"
+msgstr "Mod 打包完成：{0}"
+
+msgctxt "ModPackageEditor,CookTargetTitle"
+msgid "Select a Target Platform for Mod Assets"
+msgstr "选择 Mod 资源的目标平台"
+
+msgctxt "ModPackageEditor,Cooking"
+msgid "Packaging Mod for {0}…"
+msgstr "正在为 {0} 打包 Mod…"
+
+msgctxt "ModPackageEditor,CopyHardAsset"
+msgid "Copy {0} Hard Reference"
+msgstr "复制 {0} 硬引用"
+
+msgctxt "ModPackageEditor,CopySoftAsset"
+msgid "Copy {0} Soft Reference"
+msgstr "复制 {0} 软引用"
+
+msgctxt "ModPackageEditor,Failed"
+msgid "Mod packaging failed. See the Output Log for errors and the task log path."
+msgstr "Mod 打包失败。请查看输出日志中的错误与任务日志路径。"
+
+msgctxt "ModPackageEditor,IOSDevice"
+msgid "iOS / iPadOS (ARM64)"
+msgstr "iOS / iPadOS（ARM64）"
+
+msgctxt "ModPackageEditor,LaunchFailed"
+msgid "Could not start the packaging process. See the Output Log for details."
+msgstr "无法启动 Mod 打包进程，请查看输出日志。"
+
+msgctxt "ModPackageEditor,LinuxPC"
+msgid "Linux PC (x86_64)"
+msgstr "Linux 电脑（x86_64）"
+
+msgctxt "ModPackageEditor,MacApple"
+msgid "macOS Apple Silicon (ARM64)"
+msgstr "macOS Apple 芯片（ARM64）"
+
+msgctxt "ModPackageEditor,MacIntel"
+msgid "macOS Intel (x86_64)"
+msgstr "macOS Intel（x86_64）"
+
+msgctxt "ModPackageEditor,MissingCookPlatform"
+msgid "No asset targets are available. Install UE platform support and the corresponding SDK."
+msgstr "找不到可用的资源目标。请安装 UE 平台支持和对应的 SDK。"
+
+msgctxt "ModPackageEditor,MissingSDKPlugin"
+msgid "Could not find the Mod SDK plugin folder."
+msgstr "找不到 Mod SDK 插件目录。"
+
+msgctxt "ModPackageEditor,OpenLogs"
+msgid "Open Log Folder"
+msgstr "打开日志目录"
+
+msgctxt "ModPackageEditor,OpenOutput"
+msgid "Open Output Folder"
+msgstr "打开输出目录"
+
+msgctxt "ModPackageEditor,PackageMod"
+msgid "Package Mod"
+msgstr "打包 Mod"
+
+msgctxt "ModPackageEditor,PackageModTip"
+msgid "Package the current Mod project as a .mod file."
+msgstr "将当前 Mod 工程打包为 .mod 文件。"
+
+msgctxt "ModPackageEditor,Packaging"
+msgid "Packaging Mod…"
+msgstr "正在打包 Mod…"
+
+msgctxt "ModPackageEditor,PrepareFailed"
+msgid "Could not create the packaging task. Check permissions on the project's Saved folder."
+msgstr "无法创建打包任务，请检查工程 Saved 目录权限。"
+
+msgctxt "ModPackageEditor,SaveFailed"
+msgid "Could not save Mod project assets. See the Output Log for details."
+msgstr "无法保存 Mod 工程的资产。请查看输出日志。"
+
+msgctxt "ModPackageEditor,TimedOut"
+msgid "Mod packaging timed out. The process was stopped. See the task log for details."
+msgstr "Mod 打包超时，已停止进程。请查看任务日志。"
+
+msgctxt "ModPackageEditor,WindowsPC"
+msgid "Windows PC (x86_64)"
+msgstr "Windows 电脑（x86_64）"
+
+msgctxt "ModServiceDetails,Async"
+msgid "Asynchronous"
+msgstr "异步"
+
+msgctxt "ModServiceDetails,Category"
+msgid "Mod Service"
+msgstr "Mod 服务"
+
+msgctxt "ModServiceDetails,Implements"
+msgid "Implements"
+msgstr "实现接口"
+
+msgctxt "ModServiceDetails,Name"
+msgid "Service Name"
+msgstr "服务名称"
+
+msgctxt "ModServiceDetails,New"
+msgid "New Interface"
+msgstr "新建接口"
+
+msgctxt "ModServiceDetails,Publish"
+msgid "Publish as Service"
+msgstr "发布为服务"
+
+msgctxt "ModServiceNode,Acquire"
+msgid "Acquire {0}"
+msgstr "获取 {0}"
+
+msgctxt "ModServiceNode,Category"
+msgid "Mod|Service|{0}"
+msgstr "Mod|服务|{0}"
+
+msgctxt "ModServiceNode,Completed"
+msgid "Completed"
+msgstr "已完成"
+
+msgctxt "ModServiceNode,Failed"
+msgid "Failed"
+msgstr "失败"
+
+msgctxt "ModServiceNode,Handle"
+msgid "Handle"
+msgstr "句柄"
+
+msgctxt "ModServiceNode,RefreshHandle"
+msgid "Refresh the service handle pin on @@."
+msgstr "请刷新 @@ 上的服务句柄引脚。"
+
+msgctxt "ModServiceNode,RefreshInputs"
+msgid "Refresh the input pins on @@."
+msgstr "请刷新 @@ 上的输入引脚。"
+
+msgctxt "ModServiceNode,RefreshResults"
+msgid "Refresh the result pins on @@."
+msgstr "请刷新 @@ 上的结果引脚。"
+
+msgctxt "ModServiceNode,Request"
+msgid "Request"
+msgstr "请求"
+
+msgctxt "ModServiceNode,Result"
+msgid "Result"
+msgstr "结果"
+
+msgctxt "ModServiceNode,SignatureChanged"
+msgid "@@ requires its original .modservice method signature."
+msgstr "@@ 需要原始的 .modservice 方法签名。"

@@ -24,6 +24,8 @@
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Text/STextBlock.h"
 
+#define LOCTEXT_NAMESPACE "ModServiceDetails"
+
 namespace Mod::Editor
 {
 namespace
@@ -71,10 +73,9 @@ public:
 			return;
 		}
 		const TWeakObjectPtr<UEdGraph> Target(Graph);
-		auto& Section = Builder.EditCategory(TEXT("Mod Service"));
-		const auto Option = [&](const TCHAR* Key, const TCHAR* Caption)
+		auto& Section = Builder.EditCategory(TEXT("Mod Service"), LOCTEXT("Category", "Mod Service"));
+		const auto Option = [&](const TCHAR* Key, const FText& Label)
 		{
-			const FText Label = FText::FromString(Caption);
 			Section.AddCustomRow(Label).NameContent()[SNew(STextBlock).Text(Label)].ValueContent()
 			    [SNew(SCheckBox)
 			         .IsChecked(Setting(*Graph, Key) == TEXT("1") ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
@@ -82,9 +83,9 @@ public:
 			             [Target, Key](ECheckBoxState State)
 			             { SetSetting(Target.Get(), Key, State == ECheckBoxState::Checked ? TEXT("1") : TEXT("")); })];
 		};
-		Option(PublishedKey, TEXT("Publish as Service"));
-		Option(AsyncKey, TEXT("Asynchronous"));
-		const auto Label = FText::FromString(TEXT("Service Name"));
+		Option(PublishedKey, LOCTEXT("Publish", "Publish as Service"));
+		Option(AsyncKey, LOCTEXT("Async", "Asynchronous"));
+		const auto Label = LOCTEXT("Name", "Service Name");
 		Section.AddCustomRow(Label)
 		    .NameContent()[SNew(STextBlock).Text(Label)]
 		    .ValueContent()[SNew(SEditableTextBox)
@@ -96,7 +97,7 @@ public:
 		FAuthorServices Services;
 		FString Error;
 		Services.Discover(Error);
-		Options.Add(MakeShared<FString>(TEXT("New Interface")));
+		Options.Add(MakeShared<FString>());
 		TSharedPtr<FString> Selected = Options[0];
 		Services.Imports.Append(Services.GameInterfaces);
 		for (const auto& Pair : Services.Imports)
@@ -108,19 +109,24 @@ public:
 				Selected = Name;
 			}
 		}
-		const auto Implements = FText::FromString(TEXT("Implements"));
+		const auto Implements = LOCTEXT("Implements", "Implements");
 		Section.AddCustomRow(Implements)
 		    .NameContent()[SNew(STextBlock).Text(Implements)]
 		    .ValueContent()[SNew(STextComboBox)
 		                        .OptionsSource(&Options)
 		                        .InitiallySelectedItem(Selected)
+		                        .OnGetTextLabelForItem_Lambda(
+		                            [](TSharedPtr<FString> Choice) {
+			                            return Choice && !Choice->IsEmpty()
+			                                       ? *Choice
+			                                       : LOCTEXT("New", "New Interface").ToString();
+		                            })
 		                        .OnSelectionChanged_Lambda(
 		                            [Target](TSharedPtr<FString> Choice, ESelectInfo::Type)
 		                            {
 			                            if (Choice)
 			                            {
-				                            SetSetting(Target.Get(), InterfaceKey,
-				                                       *Choice == TEXT("New Interface") ? FString() : *Choice);
+				                            SetSetting(Target.Get(), InterfaceKey, *Choice);
 			                            }
 		                            })];
 	}
@@ -256,3 +262,5 @@ bool CollectBlueprintServices(const UBlueprint& Blueprint, const FString& ClassI
 	return true;
 }
 } // namespace Mod::Editor
+
+#undef LOCTEXT_NAMESPACE

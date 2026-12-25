@@ -41,6 +41,32 @@
 			"if [ -n \"$(ProjectFile)\" ] && [ \"$(TargetType)\" = Editor ]; then sh \"$(PluginDir)/Tools/RunHostTool.sh\" build record-editor-build --project \"$(ProjectFile)\" --engine \"$(EngineDir)\" --target \"$(TargetName)\" --platform \"$(TargetPlatform)\" --configuration \"$(TargetConfiguration)\"; fi"
 		]
 	},
+	"LocalizationTargets": [
+		{
+			"Name": "ModEnvEditor",
+			"LoadingPolicy": "Editor"
+		},
+		{
+			"Name": "ModEnvPropertyNames",
+			"LoadingPolicy": "PropertyNames"
+		},
+		{
+			"Name": "ModEnvToolTips",
+			"LoadingPolicy": "ToolTips"
+		},
+		{
+			"Name": "ModFrameworkEditor",
+			"LoadingPolicy": "Editor"
+		},
+		{
+			"Name": "ModFrameworkPropertyNames",
+			"LoadingPolicy": "PropertyNames"
+		},
+		{
+			"Name": "ModFrameworkToolTips",
+			"LoadingPolicy": "ToolTips"
+		}
+	],
 	"Modules": [
 		{
 			"Name": "HAL",

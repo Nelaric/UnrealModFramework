@@ -1,0 +1,1765 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModDistributionToolTips
+msgid ""
+msgstr ""
+"Project-Id-Version: ModDistributionToolTips\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectToolTips,EModManagementStatus"
+msgid "Outcome of a management operation, independent of its diagnostic text."
+msgstr "管理操作的状态，与诊断文本无关。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.Busy"
+msgid "A change is in progress or this subsystem is shutting down."
+msgstr "正在应用其他更改，或该子系统正在关闭。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.Conflict"
+msgid "A profile name or version lock prevents the requested change."
+msgstr "方案名称冲突或版本锁定阻止了此次更改。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.Disabled"
+msgid "The game disabled this operation."
+msgstr "游戏已禁用此操作。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.InvalidInput"
+msgid "The argument or serialized document is invalid."
+msgstr "参数或序列化文档无效。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.InvalidPlan"
+msgid "Dependencies, host requirements or conflicts prevent activation."
+msgstr "依赖项、宿主要求或冲突阻止激活。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.NotFound"
+msgid "The requested installation, version or profile was not found."
+msgstr "找不到指定的安装、版本或配置方案。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.PendingRestart"
+msgid "The selection is saved but the live session cannot adopt it yet."
+msgstr "已保存选择，当前会话暂时无法应用。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.RuntimeError"
+msgid "A live load or session transition failed after selection."
+msgstr "选择后运行时加载或会话切换失败。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.StorageError"
+msgid "The profile store or the installation could not be updated."
+msgstr "无法更新配置方案存储或安装。"
+
+msgctxt "UObjectToolTips,EModManagementStatus.Success"
+msgid "The requested operation completed."
+msgstr "请求的操作已完成。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue"
+msgid "@brief One actionable difference between expected packages and a mounted\nor reported inventory."
+msgstr "预期包与已挂载或对端报告的清单之间的一项差异。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue.Extra"
+msgid "@brief A mounted or reported GUID is absent from the expected manifest.\nInformational only."
+msgstr "预期清单未包含此已挂载或报告的 GUID，仅供参考。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue.Inactive"
+msgid "@brief The requested release exists locally and still needs selection or\nactivation."
+msgstr "本地已有指定版本，仍需选中或激活。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue.LegacyMissing"
+msgid "@brief An existing save refers to an absent v5 package. Only the host can\nrestore it."
+msgstr "旧存档引用了缺失的 v5 包，只有宿主可以恢复。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue.Missing"
+msgid "No installed or reported version."
+msgstr "未安装或未报告任何版本。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue.PendingRestart"
+msgid "An existing session must end before the selected release can be used."
+msgstr "必须结束当前会话后才能使用所选版本。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue.VersionLocked"
+msgid "The active profile protects a different release."
+msgstr "当前配置方案锁定了另一个版本。"
+
+msgctxt "UObjectToolTips,EModMultiplayerIssue.VersionMismatch"
+msgid "@brief An installation or reported release exists, but the expected\nversion is absent."
+msgstr "已安装或已报告其他版本，但缺少指定版本。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRequirement"
+msgid "@brief Participation rules come from the expected manifest, never from\nthe inventory being compared."
+msgstr "由预期清单决定各端的参与要求。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRequirement.ClientOnly"
+msgid "Required for clients and ignored by servers."
+msgstr "客户端必需，服务器忽略。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRequirement.Optional"
+msgid "Differences are advisory. Acquisition requires an explicit opt-in."
+msgstr "差异仅作提示。下载需要明确选择加入。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRequirement.Required"
+msgid "Required on both sides."
+msgstr "客户端与服务器都需要。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRequirement.ServerOnly"
+msgid "Required for servers and ignored by clients."
+msgstr "服务器必需，客户端忽略。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRole"
+msgid "The side whose inventory the game wants to prepare or compare."
+msgstr "需要准备或比较 Mod 清单的一端。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRole.Client"
+msgid "A joining player."
+msgstr "加入会话的玩家。"
+
+msgctxt "UObjectToolTips,EModMultiplayerRole.Server"
+msgid "The authority hosting the session."
+msgstr "主持会话的权威端。"
+
+msgctxt "UObjectToolTips,EModProviderLoginMode"
+msgid "Which credentials a provider may use when resolving a request."
+msgstr "分发平台处理请求时可使用的凭据。"
+
+msgctxt "UObjectToolTips,EModProviderLoginMode.Anonymous"
+msgid "Never present credentials or attempt platform login."
+msgstr "不提交凭据，也不尝试平台登录。"
+
+msgctxt "UObjectToolTips,EModProviderLoginMode.Auto"
+msgid "@brief Prefer game credentials and allow the adapter to try an existing\nplatform session."
+msgstr "优先使用游戏凭据，并允许适配器尝试已有的平台会话。"
+
+msgctxt "UObjectToolTips,EModProviderLoginMode.Explicit"
+msgid "Require a session explicitly established by the game or user."
+msgstr "要求游戏或用户显式建立会话。"
+
+msgctxt "UObjectToolTips,EModProviderOperation"
+msgid "Operations supported independently by each provider instance."
+msgstr "各分发平台实例独立支持的操作。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.CheckConnection"
+msgid "Check service availability."
+msgstr "检查服务是否可用。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Details"
+msgid "Read one remote item."
+msgstr "读取指定条目的详情。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Download"
+msgid "Fetch a package into the caller's staging file."
+msgstr "下载指定的发行版。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Publish"
+msgid "Upload a release from the caller's local file."
+msgstr "使用调用者的本地文件上传发行版。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Search"
+msgid "Browse the catalog with optional filters."
+msgstr "搜索平台目录。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Statistics"
+msgid "Retrieve provider-specific usage counters."
+msgstr "获取平台专用的使用统计。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Subscribe"
+msgid "Follow an item for the current account."
+msgstr "为当前账号订阅条目。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Subscriptions"
+msgid "List the current account's subscriptions."
+msgstr "列出当前账号的订阅。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Unsubscribe"
+msgid "Stop following an item for the current account."
+msgstr "为当前账号取消订阅条目。"
+
+msgctxt "UObjectToolTips,EModProviderOperation.Versions"
+msgid "List the available releases of an item."
+msgstr "列出条目可用版本。"
+
+msgctxt "UObjectToolTips,EModPublishMode"
+msgid "@brief Selects an explicit release or a replay of failed destinations for\nthe same files."
+msgstr "选择发布新版本或重试上次失败的目标。"
+
+msgctxt "UObjectToolTips,EModPublishMode.Publish"
+msgid "Submit each selected archive, reusing an existing item per provider."
+msgstr "提交所选归档，复用各平台已关联的条目。"
+
+msgctxt "UObjectToolTips,EModPublishMode.RetryFailed"
+msgid "@brief Submit only files whose latest recorded attempt failed for the\nselected version and provider."
+msgstr "仅提交选定平台最近一次发布失败的文件。"
+
+msgctxt "UObjectToolTips,EModSdkAction"
+msgid "@brief Author or game developer action. No action loads any plugin into\nthe running Editor."
+msgstr "作者或游戏开发者发起的 SDK 操作。不会在当前进程中加载插件。"
+
+msgctxt "UObjectToolTips,EModSdkAction.Check"
+msgid "@brief Inspect project enablement, installed versions, compatibility and\navailable updates without writing."
+msgstr "检查项目启用状态、已安装版本、兼容性和可用更新。"
+
+msgctxt "UObjectToolTips,EModSdkAction.Download"
+msgid "@brief Install the pinned release, or select and lock a compatible\nrelease on first use."
+msgstr "安装锁定的版本，首次使用时选择并锁定兼容版本。"
+
+msgctxt "UObjectToolTips,EModSdkAction.Lock"
+msgid "Resolve and write a reproducible version lock without installing files."
+msgstr "解析并保存可复现的版本锁定信息，不安装文件。"
+
+msgctxt "UObjectToolTips,EModSdkAction.Publish"
+msgid "Publish the selected bundle as a new immutable version."
+msgstr "将选中的 SDK 包发布为不可变的新版本。"
+
+msgctxt "UObjectToolTips,EModSdkAction.Update"
+msgid "@brief Change the lock to a selected or newer compatible release and\ninstall it with its dependencies."
+msgstr "将锁定版本改为指定版本或较新的兼容版本并安装。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation"
+msgid "One unit of work for a particular player and provider."
+msgstr "面向指定玩家和分发平台的单次操作。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.CheckForUpdates"
+msgid "Query the latest release of one installed mod."
+msgstr "查询单个已安装 Mod 的最新发行版。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.InstallAndSubscribe"
+msgid "Explicitly install a mod, then automatically follow its source."
+msgstr "明确安装一个 Mod，然后自动订阅实际来源。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.InstallSubscription"
+msgid "Acquire a missing subscription through the download queue."
+msgstr "通过下载队列获取缺失的订阅项。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.Subscribe"
+msgid "Follow a mod on the provider."
+msgstr "在分发平台上订阅 Mod。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.SyncSubscriptions"
+msgid "Refresh one provider's complete subscription list."
+msgstr "刷新单个平台的完整订阅列表。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.Unsubscribe"
+msgid "Stop following a mod without deleting installed packages."
+msgstr "取消订阅，保留已安装的包。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.Update"
+msgid "Check and install a newer release if permitted."
+msgstr "检查新版本并在策略允许时安装。"
+
+msgctxt "UObjectToolTips,EModUpdateOperation.VersionHistory"
+msgid "Retrieve all releases with their provider-supplied notes."
+msgstr "获取所有发行版及其在平台上的发行说明。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem"
+msgid "@brief Combines enabled sources and installs selected archives by GUID.\n@details Resolves alternate versions and dependencies before submitting\nthe first installation. All calls are game-thread only. Importing a local\nfile has its own independent policy."
+msgstr "合并已启用来源的结果，按 GUID 安装所选归档。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:CancelDownload"
+msgid "@brief Cancels before installation starts. Once commit begins\ncancellation returns false.\n@param TaskId Identifier returned when queuing the request."
+msgstr "在安装前取消下载。安装开始提交后返回 false。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:DiscardDownload"
+msgid "@brief Removes the cached download for this request. Never removes\ninstalled or user-owned content.\n@param DownloadId Identifier returned for the cached download."
+msgstr "移除此请求的下载缓存，不删除已安装的内容或用户文件。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:DownloadBatch"
+msgid "@brief Queues each record independently and returns task IDs in input\norder.\n@param Listings Catalog releases to queue in order.\n@param Player Local account owner, or null for a server session."
+msgstr "将各条记录单独加入队列，按输入顺序返回任务 ID。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:DownloadFrom"
+msgid "@brief Enqueues an exact listing or a GUID with optional version and\nsource preferences.\n@return Queue ID. The installation switch controls whether the result is\ncached or installed.\n@param Listing Listing metadata for the selected release.\n@param Player Local account owner, or null for a server session."
+msgstr "将指定条目或 GUID 加入下载队列，可指定版本和优先来源。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:DownloadMod"
+msgid "@brief Downloads by identity for the first local player, or the server\nwhen headless.\n@return A queue ID. Completion reports an invalid GUID or unavailable\nsource.\n@param Guid Persistent identity assigned by the Mod author."
+msgstr "按标识为首个本地玩家下载。无界面运行时使用服务器身份。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:InstallCachedMod"
+msgid "@brief Queues a completed download for installation. An unknown cache ID\nreturns an invalid task ID.\n@param DownloadId Identifier returned for the cached download.\n@param Player Local account owner, or null for a server session."
+msgstr "将已完成的下载加入安装队列。缓存 ID 未知时返回无效任务 ID。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:InstallModPack"
+msgid "@brief Obtains missing releases and activates a portable pack as a new\npinned profile.\n@param Player The local player to authenticate, or null for server\ninstallation.\n@param Json Portable pack emitted by ExportModPack.\n@param Name New profile label, or empty to use the pack's label.\n@return Operation ID for OnModPackInstalled. Does not replace a\nconflicting profile."
+msgstr "获取缺失版本，将整合包作为新的固定版本配置方案激活。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:OnDownloadActionRequired"
+msgid "The game can complete the provider action and call ResumeDownload."
+msgstr "游戏完成平台要求的操作后可调用 ResumeDownload 继续下载。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:OnDownloadFinished"
+msgid "@brief Per-request terminal result. A cache-only result has a path and an\nempty installation."
+msgstr "单次请求的最终结果。仅缓存时返回路径，安装信息为空。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:OnDownloadProgress"
+msgid "Current transfer progress and average speed in bytes per second."
+msgstr "当前传输进度与平均速度，速度单位为字节每秒。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:OnModPackInstalled"
+msgid "Reports the final activation outcome or the first missing download."
+msgstr "报告最终激活结果或首项缺失的下载。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:OnSearchFinished"
+msgid "One event per finished catalog operation while the game instance is live."
+msgstr "游戏实例存续期间，每次目录操作结束时触发一次。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:PauseDownload"
+msgid "@brief Pauses a queued or fetching task. Providers without resumable\ntransfers may restart the transfer.\n@param TaskId Identifier returned when queuing the request."
+msgstr "暂停排队或下载中的任务。平台不支持断点续传时，恢复后可能重新下载。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:ResumeDownload"
+msgid "@brief Resumes a paused task, including a task waiting for user\nauthorization.\n@param TaskId Identifier returned when queuing the request."
+msgstr "恢复已暂停或等待用户授权的任务。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:SearchMods"
+msgid "@brief Starts one catalog page per selected source, grouped by declared\nGUID.\n@param Player Local account, or null for the server.\n@param Query Filters and page. Listing.Provider restricts the query to\none source.\n@return Correlation ID for OnSearchFinished."
+msgstr "从每个选定来源查询一页目录，按声明的 GUID 合并结果。"
+
+msgctxt "UObjectToolTips,ModAcquisitionSubsystem:SetDownloadPriority"
+msgid "@brief Changes a waiting task's priority. Larger priorities go first and\nties preserve submission order.\n@param Priority Scheduling rank for the queued transfer.\n@param TaskId Identifier returned when queuing the request."
+msgstr "修改排队任务的优先级。数值越大越早执行，同优先级按提交顺序执行。"
+
+msgctxt "UObjectToolTips,ModCatalogEntry"
+msgid "One search result with independently selectable releases and platforms."
+msgstr "搜索结果，可分别选择发行版本与平台。"
+
+msgctxt "UObjectToolTips,ModCatalogEntry:Listing"
+msgid "The preferred source on this result page."
+msgstr "此页搜索结果的首选来源。"
+
+msgctxt "UObjectToolTips,ModCatalogEntry:Sources"
+msgid "All matching sources, including the preferred record."
+msgstr "所有匹配来源，包括首选记录。"
+
+msgctxt "UObjectToolTips,ModDistributionProjectSettings"
+msgid "Platform instances, cross-provider searches and subscriptions."
+msgstr "配置平台实例、跨平台搜索和订阅。"
+
+msgctxt "UObjectToolTips,ModDistributionProjectSettings:DefaultProvider"
+msgid "Empty selects the first enabled instance."
+msgstr "留空时选用首个启用的实例。"
+
+msgctxt "UObjectToolTips,ModDistributionProjectSettings:EnabledProviders"
+msgid "Configure each name below. Removing a name keeps the saved settings."
+msgstr "在下方配置各平台实例。移除实例名后仍保留已保存的设置。"
+
+msgctxt "UObjectToolTips,ModDistributionProjectSettings:Providers"
+msgid "Settings for each enabled instance in configuration order."
+msgstr "按配置顺序列出各个启用实例的设置。"
+
+msgctxt "UObjectToolTips,ModDistributionProjectSettings:bEnableCrossProviderSearch"
+msgid "Allow searching across configured providers."
+msgstr "允许同时搜索已配置的多个平台。"
+
+msgctxt "UObjectToolTips,ModDistributionProjectSettings:bEnableSubscriptionSync"
+msgid "Reconcile remote subscriptions automatically."
+msgstr "自动同步远程订阅。"
+
+msgctxt "UObjectToolTips,ModDistributionProjectSettings:bEnableSubscriptions"
+msgid "Enable provider subscription operations."
+msgstr "启用平台订阅相关操作。"
+
+msgctxt "UObjectToolTips,ModDistributionProvider"
+msgid "@brief Blueprint base for an adapter selected in a game's provider\nsection.\n@details Set Type=Blueprint and ProviderClass to a cooked generated class\npath. One object serves a configured instance. Each player supplies a\nseparate Context."
+msgstr "通过游戏分发平台配置选择的蓝图适配器基类。"
+
+msgctxt "UObjectToolTips,ModDistributionProvider:ExecuteRequest"
+msgid "@brief Handles one provider request on the game thread.\n@param Context Credentials are scoped to this player and operation. Never\npersist them.\n@param Request Check Operation to select the appropriate game service.\n@param Reply Complete exactly once with the result. Stop work if\nOnCancelled fires."
+msgstr "在游戏线程上处理单个平台请求。凭据仅限本次调用使用。"
+
+msgctxt "UObjectToolTips,ModDistributionProvider:Operations"
+msgid "@brief Operations implemented by this class. Unsupported operations never\nenter the Blueprint graph."
+msgstr "此类实现的操作。不支持的操作不会进入蓝图执行。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings"
+msgid "@brief Feature switches from the ModDistribution and ModManagement\nsections of the GameMod configuration hierarchy."
+msgstr "GameMod 中 ModDistribution 与 ModManagement 配置节的功能开关。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:DefaultProvider"
+msgid "@brief Name used for an empty provider argument. Defaults to the first\nconfigured instance."
+msgstr "未指定平台时使用的实例，默认为首个已配置的实例。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:EnabledProviders"
+msgid "@brief Configured provider instances in order, independent of the master\nswitch and adapter registration."
+msgstr "按顺序列出已配置的平台实例，不受总开关或适配器注册状态影响。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bAutoDownloadDependencies"
+msgid "Fetch missing dependencies during installation."
+msgstr "安装时获取缺失的依赖项。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bAutoInstallAfterDownload"
+msgid "Install completed downloads automatically."
+msgstr "下载完成后自动安装。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableAutoUpdate"
+msgid "Automatically apply available updates."
+msgstr "自动应用可用更新。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableCrossProviderSearch"
+msgid "Allow the host to fan a search out to multiple providers."
+msgstr "允许宿主同时向多个平台发起搜索。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableLocalModPlacement"
+msgid "Allow the game to discover manually placed packages."
+msgstr "允许游戏发现手动放置的包。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableModImport"
+msgid "Allow local imports. Defaults to the effective local placement switch."
+msgstr "允许从本地导入。默认跟随本地放置开关。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableModPacks"
+msgid "Allow mod pack operations."
+msgstr "允许操作 Mod 整合包。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableMultiplayerSync"
+msgid "Allow reconciliation of multiplayer mod sets."
+msgstr "允许同步联机所需的 Mod 集合。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnablePlatformDownloads"
+msgid "@brief Master switch for remote operations. Local placement and import\nhave independent policies."
+msgstr "远程操作总开关。本地放置和导入分别控制。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableProfiles"
+msgid "Allow selection of named mod profiles."
+msgstr "允许选择命名的 Mod 配置方案。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableSubscriptionSync"
+msgid "Allow automatic reconciliation of remote subscriptions."
+msgstr "允许自动同步远程订阅。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableSubscriptions"
+msgid "Allow subscribe, unsubscribe and subscription listing."
+msgstr "允许订阅、取消订阅及列出订阅项。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableUpdateCheck"
+msgid "Allow update discovery for installed releases."
+msgstr "允许检查已安装版本的可用更新。"
+
+msgctxt "UObjectToolTips,ModDistributionSettings:bEnableVersionManagement"
+msgid "Allow management of installed versions."
+msgstr "允许管理已安装的版本。"
+
+msgctxt "UObjectToolTips,ModImportTask"
+msgid "@brief A single cancellable import. The process retains the task from\nactivation through one terminal event.\n@details Blueprint async nodes activate automatically. C++ callers bind\nevents before calling Activate()."
+msgstr "单次可取消的导入。任务从激活起保留至发出最终结果。"
+
+msgctxt "UObjectToolTips,ModImportTask:Cancel"
+msgid "@brief Requests cancellation on the game thread, including before\nactivation.\n@post Until commit, cancellation discards the private copy. A completed\ntask is unaffected."
+msgstr "在游戏线程上请求取消。激活前也可调用，提交开始后无法取消。"
+
+msgctxt "UObjectToolTips,ModImportTask:OnCancelled"
+msgid "Cancellation took effect before commit."
+msgstr "提交前取消成功。"
+
+msgctxt "UObjectToolTips,ModImportTask:OnFailed"
+msgid "Import was rejected or the installation could not be committed."
+msgstr "导入被拒绝或无法提交安装。"
+
+msgctxt "UObjectToolTips,ModImportTask:OnProgress"
+msgid "@brief Copy progress coalesced on the game thread. A complete copy still\nneeds archive validation."
+msgstr "在游戏线程上汇总复制进度。复制完成后仍须验证归档。"
+
+msgctxt "UObjectToolTips,ModImportTask:OnSucceeded"
+msgid "The installed copy is visible in the process inventory."
+msgstr "安装完成，进程已能查询到安装副本。"
+
+msgctxt "UObjectToolTips,ModInstallation"
+msgid "@brief A snapshot of one package on disk, independent of its mount and\nsession state.\n@details Changing this copy has no effect on the installation. Several\nversions can share a GUID."
+msgstr "磁盘上单个包的快照，与挂载及会话状态无关。"
+
+msgctxt "UObjectToolTips,ModInstallation:Guid"
+msgid "@brief Package identity. Only legacy packages placed directly in Mods may\nhave an invalid GUID."
+msgstr "包标识。仅直接放入 Mods 的旧版包可能没有有效 GUID。"
+
+msgctxt "UObjectToolTips,ModInstallation:ItemId"
+msgid "Provider-specific item reference, empty for a local package."
+msgstr "平台专用的条目引用，本地包为空。"
+
+msgctxt "UObjectToolTips,ModInstallation:ModId"
+msgid "@brief Canonical loader key derived from Guid, or the original v5 key for\na legacy package."
+msgstr "从 GUID 得到的规范加载键。旧版包使用原始 v5 键。"
+
+msgctxt "UObjectToolTips,ModInstallation:Name"
+msgid "Display label from the archive, falling back to its loader identifier."
+msgstr "归档中的显示名称，缺失时使用加载器标识。"
+
+msgctxt "UObjectToolTips,ModInstallation:Path"
+msgid "Absolute path to the installed archive or the original file in Mods."
+msgstr "已安装的归档或 Mods 中原始文件的绝对路径。"
+
+msgctxt "UObjectToolTips,ModInstallation:Provider"
+msgid "Distribution provider instance, or None for a local package."
+msgstr "分发平台实例，本地包为 None。"
+
+msgctxt "UObjectToolTips,ModInstallation:Size"
+msgid "Archive length in bytes."
+msgstr "归档长度，单位为字节。"
+
+msgctxt "UObjectToolTips,ModInstallation:Version"
+msgid "Exact published version of this archive."
+msgstr "此归档的准确发行版本。"
+
+msgctxt "UObjectToolTips,ModInstallation:bManaged"
+msgid "True when the framework owns the installed copy and can remove it."
+msgstr "安装副本由框架管理且允许移除时为真。"
+
+msgctxt "UObjectToolTips,ModInstallation:bNative"
+msgid "True when the archive declares an external native extension."
+msgstr "归档声明外部原生扩展时为真。"
+
+msgctxt "UObjectToolTips,ModInstallationProjectSettings"
+msgid "Available sources of Mods and the installation policy shared by downloads."
+msgstr "Mod 来源及下载后共用的安装策略。"
+
+msgctxt "UObjectToolTips,ModInstallationProjectSettings:EnableModImport"
+msgid "Automatic follows Allow Manual Placement of Local Mods."
+msgstr "自动模式下跟随“允许手动放置本地 Mod”。"
+
+msgctxt "UObjectToolTips,ModInstallationProjectSettings:bAutoDownloadDependencies"
+msgid "Fetch missing dependencies during installation."
+msgstr "安装时获取缺失的依赖项。"
+
+msgctxt "UObjectToolTips,ModInstallationProjectSettings:bAutoInstallAfterDownload"
+msgid "Install packages after successful downloads."
+msgstr "下载成功后安装包。"
+
+msgctxt "UObjectToolTips,ModInstallationProjectSettings:bEnableLocalModPlacement"
+msgid "Discover manually installed packages."
+msgstr "发现手动安装的包。"
+
+msgctxt "UObjectToolTips,ModInstallationProjectSettings:bEnablePlatformDownloads"
+msgid "Enable remote provider operations."
+msgstr "允许使用远程平台功能。"
+
+msgctxt "UObjectToolTips,ModListing"
+msgid "A remote record. Only a declared GUID identifies a mod across providers."
+msgstr "远程条目。只有明确声明的 GUID 可用于跨平台识别 Mod。"
+
+msgctxt "UObjectToolTips,ModListing:Author"
+msgid "Attribution text, independent of mod identity."
+msgstr "作者署名，与 Mod 标识无关。"
+
+msgctxt "UObjectToolTips,ModListing:Categories"
+msgid "Catalog categories."
+msgstr "目录分类。"
+
+msgctxt "UObjectToolTips,ModListing:Changelog"
+msgid "Release notes for this version."
+msgstr "此版本的发行说明。"
+
+msgctxt "UObjectToolTips,ModListing:Dependencies"
+msgid "Required mods identified only by GUID."
+msgstr "依赖的 Mod，仅使用 GUID 标识。"
+
+msgctxt "UObjectToolTips,ModListing:Description"
+msgid "Catalog description supplied by the publisher."
+msgstr "发布者提供的目录说明。"
+
+msgctxt "UObjectToolTips,ModListing:DownloadUrl"
+msgid "Remote package location when exposed by the service."
+msgstr "服务公开的远程包地址。"
+
+msgctxt "UObjectToolTips,ModListing:Downloads"
+msgid "Download count reported by the provider."
+msgstr "平台报告的下载次数。"
+
+msgctxt "UObjectToolTips,ModListing:Guid"
+msgid "@brief Author-supplied identity. An invalid GUID means the remote record\nhas no known identity."
+msgstr "由作者提供的标识。GUID 无效表示远程记录未声明此标识。"
+
+msgctxt "UObjectToolTips,ModListing:ItemId"
+msgid "@brief Opaque provider-local locator. Never derive a GUID from it or from\nthe display name."
+msgstr "仅用于平台内定位，不得据此或根据名称推导 GUID。"
+
+msgctxt "UObjectToolTips,ModListing:License"
+msgid "Publisher's license designation."
+msgstr "发布者指定的许可证。"
+
+msgctxt "UObjectToolTips,ModListing:Name"
+msgid "Localized display name when available."
+msgstr "可用时采用本地化显示名称。"
+
+msgctxt "UObjectToolTips,ModListing:Platforms"
+msgid "Target platforms declared for this release."
+msgstr "此发行版声明支持的目标平台。"
+
+msgctxt "UObjectToolTips,ModListing:PreviewUrl"
+msgid "Remote preview image location."
+msgstr "远程预览图地址。"
+
+msgctxt "UObjectToolTips,ModListing:Provider"
+msgid "Configured instance that owns ItemId."
+msgstr "拥有此条目 ID 的平台实例。"
+
+msgctxt "UObjectToolTips,ModListing:PublishedAt"
+msgid "Initial publication timestamp returned by the provider."
+msgstr "平台返回的首次发布时间。"
+
+msgctxt "UObjectToolTips,ModListing:Rating"
+msgid "Provider-reported rating."
+msgstr "平台报告的评分。"
+
+msgctxt "UObjectToolTips,ModListing:Size"
+msgid "Package size in bytes when known."
+msgstr "已知时以字节为单位提供包大小。"
+
+msgctxt "UObjectToolTips,ModListing:Subscribers"
+msgid "Subscription count reported by the provider."
+msgstr "平台报告的订阅人数。"
+
+msgctxt "UObjectToolTips,ModListing:Tags"
+msgid "Searchable labels."
+msgstr "可供搜索的标签。"
+
+msgctxt "UObjectToolTips,ModListing:UpdatedAt"
+msgid "Last modification timestamp returned by the provider."
+msgstr "平台返回的最后修改时间。"
+
+msgctxt "UObjectToolTips,ModListing:Version"
+msgid "@brief Requested or returned release. Empty selects the provider's\ndefault release."
+msgstr "请求或返回的发行版本。留空使用平台默认版本。"
+
+msgctxt "UObjectToolTips,ModListing:bNative"
+msgid "True when the release declares native code."
+msgstr "该发行版声明包含原生代码时为真。"
+
+msgctxt "UObjectToolTips,ModManagementResult"
+msgid "A copied result suitable for both Blueprint and native callers."
+msgstr "可供蓝图和原生调用者使用的结果副本。"
+
+msgctxt "UObjectToolTips,ModManagementResult:Message"
+msgid "Diagnostic for the operation, empty on success."
+msgstr "操作诊断信息，成功时为空。"
+
+msgctxt "UObjectToolTips,ModManagementResult:Status"
+msgid "Stable outcome. PendingRestart also indicates an accepted change."
+msgstr "稳定的操作结果。待重启也表示更改已被接受。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem"
+msgid "@brief Manages the shared package selection from one GameInstance.\n@details Call on the game thread between Initialize and Deinitialize.\nChanges reject reentry and may perform synchronous disk and loader\noperations. Profile mutations validate before saving. A runtime error\nor pending restart leaves the saved selection available for retry.\n@note Legacy packages participate in resolution under the host policy.\nGUID operations and portable manifests only address GUID packages."
+msgstr "在单个游戏实例的游戏线程上管理共享的包选择。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:ApplyChanges"
+msgid "@brief Retries the active plan after a session has drained.\n@return Resolution and activation outcome. Never forces World teardown."
+msgstr "会话结束后重新尝试应用当前方案，返回解析和激活结果。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:CloneProfile"
+msgid "@brief Copies all preferences without changing the active profile.\n@param Source Existing profile name.\n@param Name New unique label.\n@return Lookup, validation or persistence outcome."
+msgstr "复制全部偏好，保留当前激活的配置方案。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:CreateProfile"
+msgid "@brief Saves a new inactive profile with no GUIDs enabled.\n@param Name Unique label of up to 64 characters.\n@return Storage or name validation result."
+msgstr "新建未激活的配置方案，初始不启用任何 Mod。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:DeleteProfile"
+msgid "@brief Removes a saved, inactive profile without deleting any installed\npackage.\n@param Name A profile other than Default or the current selection.\n@return The persistence result, or a conflict when the named profile is\nprotected."
+msgstr "删除未激活的已保存方案，不会删除已安装的包。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:ExportModPack"
+msgid "@brief Captures the active plan as an exact, portable manifest.\n@param OutJson Receives the pack document, empty on failure.\n@return Resolution or serialization outcome."
+msgstr "将当前方案导出为包含准确版本的可移植清单。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:ExportProfile"
+msgid "@brief Serializes preferences without installation paths.\n@param Name Existing profile name.\n@param OutJson Receives the portable document, empty on failure.\n@return Lookup or serialization outcome."
+msgstr "导出偏好设置，不包含安装路径。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:GetActiveProfileName"
+msgid "@brief Gets the effective active profile.\n@return Its persisted label or Default when profiles are disabled."
+msgstr "获取当前有效的配置方案名称。未指定时使用 Default。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:GetInstalledMods"
+msgid "@brief Queries the installation service.\n@return All discovered versions, including disabled packages."
+msgstr "查询所有已发现版本，包括已禁用的包。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:GetLastActivationResult"
+msgid "@brief Gets the last startup or live application result.\n@return Shared outcome, including any reason for deferral."
+msgstr "获取上次启动或运行时应用更改的结果，包括延迟生效的情况。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:GetModSettings"
+msgid "@brief Returns the current profile's saved settings, or empty when the\nMod has no settings.\n@param Guid Persistent identity assigned by the Mod author."
+msgstr "获取当前方案保存的设置。没有设置时返回空文本。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:GetModState"
+msgid "@brief Compares a profile preference with the loader's live state.\n@param Guid Mod identity to query.\n@return State snapshot, empty for an invalid GUID."
+msgstr "比较配置方案中的偏好与加载器当前的实际状态。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:GetProfiles"
+msgid "@brief Lists visible saved profiles.\n@return Profile copies, limited to Default when profiles are off."
+msgstr "列出可见的已保存配置方案。禁用配置方案功能时仅返回 Default。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:GetSelectedMods"
+msgid "@brief Queries the current dependency plan.\n@return Desired installations in order, empty on resolution failure."
+msgstr "按依赖方案顺序返回要使用的安装项。解析失败时返回空列表。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:ImportModPack"
+msgid "@brief Validates a pack and activates it as a new pinned profile.\n@param Json Portable pack manifest returned by ExportModPack.\n@param Name Unique profile label, empty to keep the pack label.\n@param OutMissing Receives missing releases for separate acquisition.\n@return Missing versions or invalid plans prevent profile creation.\nOtherwise reports persistence or activation outcome.\n@validation Provider hints never authorize installation or loading."
+msgstr "验证整合包并将其作为新的固定版本配置方案激活。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:ImportProfile"
+msgid "@brief Validates a portable document and saves an inactive profile.\n@param Json Profile document returned by ExportProfile.\n@param Name Unique new label, empty to keep the document label.\n@return Parse, validation or persistence outcome."
+msgstr "验证可移植的配置文件，保存为未激活的方案。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:IsRestartRequired"
+msgid "@brief Queries the loader and any deferred management changes.\n@return True when a new session or process restart is needed."
+msgstr "查询加载器及待生效的更改，判断是否需要重启。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:OnActivationChanged"
+msgid "Broadcast after a shared activation attempt, including deferral."
+msgstr "尝试应用共享选择后广播，包括延迟生效的情况。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:OnInstallationsChanged"
+msgid "Broadcast after discovery, import, download or removal."
+msgstr "发现、导入、下载或移除安装后广播。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:OnProfilesChanged"
+msgid "Broadcast after profile changes are persisted."
+msgstr "配置方案更改保存后广播。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:PinVersion"
+msgid "@brief Requests an exact installed version in the active profile.\n@param Guid Installed identity to lock.\n@param Version Required installed version.\n@return Validation, persistence or activation outcome."
+msgstr "在当前配置方案中固定一个已安装版本。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:RollbackVersion"
+msgid "@brief Pins the newest compatible version below the selected one.\n@param Guid Active identity with another installed version.\n@return Rejection if none qualifies, otherwise the change outcome."
+msgstr "固定到低于当前所选版本的最新兼容版本。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:SetLoadOrder"
+msgid "@brief Ranks otherwise independent packages in the active profile.\n@param OrderedGuids Preferred order, earliest first. Empty restores\ndeterministic GUID order.\n@return The activation result. Dependencies always take precedence over\npreferences."
+msgstr "在当前方案中设置无相互依赖的包的加载优先顺序。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:SetModEnabled"
+msgid "@brief Sets a single preference through SetModsEnabled.\n@param Guid Installed identity to change.\n@param bEnabled Desired state.\n@return The batch validation, persistence or activation result."
+msgstr "通过批量设置接口修改单个已安装 Mod 的启用状态。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:SetModSettings"
+msgid "@brief Saves game-defined text for this Mod in the active profile.\n@param Guid Persistent Mod identity.\n@param Settings Opaque text, up to 64 Ki characters. Never include\naccount credentials.\n@return The persistence outcome. Installed files are unaffected."
+msgstr "在当前配置方案中保存游戏为此 Mod 定义的设置文本。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:SetModsEnabled"
+msgid "@brief Validates and saves all preferences as a single change.\n@param Guids Installed identities to change together.\n@param bEnabled Desired state for every identity.\n@return Activation result or rejection without a partial edit.\n@validation Resolves the entire graph before saving any changes."
+msgstr "将所有启用偏好作为一次更改进行验证并保存。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:SwitchProfile"
+msgid "@brief Resolves a saved profile, persists it and requests activation.\n@param Name Existing profile name.\n@return Rejection before saving or the live activation outcome."
+msgstr "解析并保存指定的配置方案，随后请求激活。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:UninstallMod"
+msgid "@brief Removes one managed installation after dependency checks.\n@param Guid Installed identity.\n@param Version Exact installed version to remove.\n@return Rejection, removal failure or the new activation outcome.\n@validation Protects locks and required dependencies. The installation\nservice owns the filesystem transaction."
+msgstr "检查依赖关系后删除一个由框架管理的安装版本。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:UnpinVersion"
+msgid "@brief Returns to automatic compatible version selection.\n@param Guid Identity whose lock should be cleared.\n@return Validation, persistence or activation outcome."
+msgstr "取消版本锁定，恢复自动选择兼容版本。"
+
+msgctxt "UObjectToolTips,ModManagementSubsystem:ValidateProfile"
+msgid "@brief Checks dependencies and host constraints without mounting.\n@param Name Existing profile name.\n@return Success for a resolvable plan or a diagnostic."
+msgstr "检查依赖关系和宿主约束，不挂载任何包。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference"
+msgid "@brief One discrepancy. Local inventory fields are empty when comparing a\nremote inventory."
+msgstr "单项差异。比较远程清单时，本地安装信息为空。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference:InstalledVersions"
+msgid "Local versions including disabled installations."
+msgstr "本地所有已安装版本，包含已禁用的版本。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference:Issue"
+msgid "Reason the package appears in the report."
+msgstr "差异所属的类别。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference:LoadedVersion"
+msgid "Mounted or peer-reported version, empty when absent."
+msgstr "已挂载或对端报告的版本，不存在时为空。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference:Mod"
+msgid "@brief Expected package, or the extra package. Legacy rows carry the\noriginal ID in DisplayName only."
+msgstr "预期的包或额外的包。旧版记录在显示名称中保存原始 ID。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference:PinnedVersion"
+msgid "Local profile lock, empty for automatic selection."
+msgstr "本地方案锁定的版本，留空表示自动选择。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference:bBlocking"
+msgid "Whether this difference prevents the requested side from being ready."
+msgstr "此差异是否会阻止指定的一端就绪。"
+
+msgctxt "UObjectToolTips,ModMultiplayerDifference:bNeedsDownload"
+msgid "True when local synchronization needs an acquisition before activation."
+msgstr "本地同步需要在激活前先下载时为真。"
+
+msgctxt "UObjectToolTips,ModMultiplayerEntry"
+msgid "@brief One package identity, independent of provider, platform and\ninstallation path."
+msgstr "单个包的标识，独立于分发平台、目标平台及安装路径。"
+
+msgctxt "UObjectToolTips,ModMultiplayerEntry:DisplayName"
+msgid "Optional display text. Never used for identity or acquisition."
+msgstr "可选的显示文本，不用于识别或获取包。"
+
+msgctxt "UObjectToolTips,ModMultiplayerEntry:Guid"
+msgid "Unique, nonzero v6 identity."
+msgstr "唯一且非零的 v6 标识。"
+
+msgctxt "UObjectToolTips,ModMultiplayerEntry:Requirement"
+msgid "Which side needs this package."
+msgstr "需要此包的一端。"
+
+msgctxt "UObjectToolTips,ModMultiplayerEntry:Version"
+msgid "@brief Exact published version. Empty accepts any version for an unpinned\nrequirement."
+msgstr "要求的准确发行版本。未锁定时留空可接受任意版本。"
+
+msgctxt "UObjectToolTips,ModMultiplayerManifest"
+msgid "@brief Versioned input for a game-owned lobby, local server configuration\nor save recovery."
+msgstr "供游戏大厅、本地服务器配置或存档恢复使用的版本化清单。"
+
+msgctxt "UObjectToolTips,ModMultiplayerManifest:AllowedProviders"
+msgid "@brief Optional provider instance names that further restrict local\ndownload policy. Wire values remain strings until matched against locally\nenabled instances."
+msgstr "可选的平台实例名，用于进一步限制本地下载来源。"
+
+msgctxt "UObjectToolTips,ModMultiplayerManifest:Mods"
+msgid "At most one requirement for each GUID."
+msgstr "每个 GUID 最多有一项要求。"
+
+msgctxt "UObjectToolTips,ModMultiplayerManifest:SchemaVersion"
+msgid "The only supported wire schema is 1."
+msgstr "当前仅支持格式版本 1。"
+
+msgctxt "UObjectToolTips,ModMultiplayerProjectSettings"
+msgid "Server requirements and sources for multiplayer synchronization."
+msgstr "配置联机同步的服务器要求和下载来源。"
+
+msgctxt "UObjectToolTips,ModMultiplayerProjectSettings:MultiplayerAllowedProviders"
+msgid "Provider names permitted for multiplayer synchronization."
+msgstr "允许用于联机同步的分发平台名称。"
+
+msgctxt "UObjectToolTips,ModMultiplayerProjectSettings:ServerManifest"
+msgid "Local manifest path, absolute or relative to the project."
+msgstr "本地清单的绝对路径或相对项目路径。"
+
+msgctxt "UObjectToolTips,ModMultiplayerProjectSettings:ServerMods"
+msgid "Additional server requirements in Guid,Version,Requirement form."
+msgstr "按 Guid,Version,Requirement 格式填写服务器的额外要求。"
+
+msgctxt "UObjectToolTips,ModMultiplayerProjectSettings:bEnableMultiplayerSync"
+msgid "Reconcile multiplayer Mod requirements."
+msgstr "同步联机所需的 Mod。"
+
+msgctxt "UObjectToolTips,ModMultiplayerReport"
+msgid "@brief A game-thread snapshot. Recheck after changes to the profile,\ninventory or session."
+msgstr "游戏线程上的状态快照。安装清单或配置方案变化后需要重新检查。"
+
+msgctxt "UObjectToolTips,ModMultiplayerReport:Differences"
+msgid "@brief Missing, mismatched, inactive and additional packages, including\noptional entries."
+msgstr "缺失、版本不匹配、未激活及额外的包，包括可选差异。"
+
+msgctxt "UObjectToolTips,ModMultiplayerReport:Error"
+msgid "@brief Validation, acquisition or activation diagnostic. Differences\nalone are not errors."
+msgstr "验证、下载或激活时的诊断信息。存在差异本身不一定是错误。"
+
+msgctxt "UObjectToolTips,ModMultiplayerReport:Manifest"
+msgid "@brief Validated target for this comparison. Save data and local paths\nare never embedded."
+msgstr "通过验证的比较目标，不包含存档数据或本地路径。"
+
+msgctxt "UObjectToolTips,ModMultiplayerReport:Providers"
+msgid "@brief Locally enabled sources permitted for direct acquisition, in\npreference order."
+msgstr "按优先顺序列出本地已启用且允许直接获取包的平台。"
+
+msgctxt "UObjectToolTips,ModMultiplayerReport:bReady"
+msgid "@brief True when all blocking requirements match. The game must still run\nfinal admission."
+msgstr "所有强制要求均满足时为真。游戏仍需在连接前完成最终检查。"
+
+msgctxt "UObjectToolTips,ModMultiplayerReport:bRestartRequired"
+msgid "@brief The host should defer travel or recovery and retry after the\nrequired restart."
+msgstr "宿主应推迟关卡切换或恢复操作，在重启后重试。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem"
+msgid "@brief Prepares one game instance for a game-owned connection or save\nrestore.\n@details Call on the game thread. Synchronization can install packages\nand change the active profile. It preserves existing version locks,\nunrelated packages and save bytes. Dedicated instances automatically\nprocess configured server requirements without a player."
+msgstr "为游戏实例连接联机会话或恢复存档准备所需的 Mod。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:CancelSync"
+msgid "@brief Requests cancellation of the current operation. Committed\ninstallations remain available."
+msgstr "请求取消当前操作。已提交的安装会保留。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:ComparePeer"
+msgid "@brief Compares the expected requirements with a peer's exact mounted\nversions.\n@param Role Side represented by Peer. Only Expected determines which\nentries are required.\n@return A report without local resolution or downloads. Invalid inputs\nset Error.\n@param Expected Expected release or transfer size.\n@param Peer Remote player or server being synchronized."
+msgstr "将预期要求与对端当前挂载的准确版本进行比较。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:DecodeManifest"
+msgid "@brief Decodes untrusted lobby data without performing I/O or resolving\nprovider names.\n@validation Accepts only schema fields and validates the same constraints\nas EncodeManifest.\n@failure Returns false with Error and leaves Manifest unchanged.\n@param Error Diagnostic populated when the operation fails.\n@param Json Serialized portable document.\n@param Manifest Versioned Mod requirements."
+msgstr "解析不受信任的大厅数据，不读写文件或解析分发平台。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:EncodeManifest"
+msgid "@brief Writes schemaVersion, mods and optional allowedProviders as\nbounded JSON.\n@validation Rejects invalid requirements, duplicate identities and\nunsupported schemas.\n@failure Returns false, clears Json and describes the problem in Error.\n@param Error Diagnostic populated when the operation fails.\n@param Json Serialized portable document.\n@param Manifest Versioned Mod requirements."
+msgstr "将格式版本、Mod 列表和可选的平台限制写为有大小限制的 JSON。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:GetLastSyncReport"
+msgid "@brief Returns the last terminal report, including startup errors emitted\nbefore listener registration.\n@return Last recorded multiplayer synchronization outcome."
+msgstr "返回最近一次最终报告，包括事件绑定前的启动错误。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:GetMountedManifest"
+msgid "@brief Captures mounted GUID packages with exact versions for exchange.\n@param Requirements Host participation overrides. Unlisted mounts are\nRequired.\n@return A snapshot excluding v5 packages. Add any unmounted client\nrequirements separately."
+msgstr "获取已挂载且有 GUID 的包及其准确版本，供联机交换。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:IsSyncing"
+msgid "@brief True between queue acceptance and completion, including dedicated\nstartup preparation."
+msgstr "从任务入队到完成期间为真，包括专用服务器启动时的同步。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:OnSyncFinished"
+msgid "@brief Observe this event before connecting, starting a server session or\nrestoring a save."
+msgstr "在连接、开始服务器会话或恢复存档之前监听此事件。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:Preflight"
+msgid "@brief Checks local installations, locks and mounts for Role without\nchanging them.\n@return A report with Error on invalid input or disabled multiplayer\nsynchronization.\n@param Manifest Versioned Mod requirements.\n@param Role Side of the connection being prepared."
+msgstr "按指定角色检查本地安装、版本锁定和挂载状态，不更改现有配置。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:PreflightSave"
+msgid "@brief Reads a local extension save and reports missing or mismatched\npackages.\n@pre Source is a game-selected local file path.\n@return Read or validation errors in Error. Referenced optional packages\nbecome required.\n@param Source Local source of the requested data."
+msgstr "读取本地扩展存档并报告缺失或版本不匹配的包。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:ReadServerManifest"
+msgid "@brief Reads [ModManagement] ServerManifest and repeated ServerMods from\nthe GameMod configuration hierarchy.\n@details ServerManifest is a local JSON file, relative to the project or\nabsolute. Each ServerMods value is Guid[,Version[,Requirement]]. Empty\nversions follow compatible releases. MultiplayerAllowedProviders\nrestricts local sources independently of the file.\n@failure Returns false with Error on file, syntax or combined manifest\nerrors.\n@param Error Diagnostic populated when the operation fails.\n@param Manifest Versioned Mod requirements."
+msgstr "读取 ModManagement 配置节中的 ServerManifest 和 ServerMods。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:RestoreSave"
+msgid "@brief Queues recovery from a local save using the same rules as\nPreflightSave.\n@pre Source is a game-selected local path. Player may be null for a\nserver.\n@return True when queued. On rejection Error describes the cause.\n@post The game must still call FModExtensionSave::Admit and perform any\nmigrations.\n@param Error Diagnostic populated when the operation fails.\n@param Player Local account owner, or null for a server session.\n@param Source Local source of the requested data.\n@param bIncludeOptional Whether to obtain optional packages."
+msgstr "按存档预检规则将本地存档恢复任务加入队列。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:Synchronize"
+msgid "@brief Starts local acquisition and activation for a game-approved\nmanifest.\n@param Player Local account, or null for a headless session.\n@param Role Local participation side.\n@param bIncludeOptional Also try to restore advisory entries on this\nside.\n@return True when queued. Rejection returns false with Error and starts\nno work.\n@sideeffects Installs missing releases and enables matching packages\nthrough ModManagement. Exact releases may require a new profile pin.\nDependencies follow the acquisition queue's local policy. Manifest\nprovider restrictions apply to directly requested packages.\n@param Error Diagnostic populated when the operation fails.\n@param Manifest Versioned Mod requirements."
+msgstr "根据游戏批准的清单开始本地下载与激活。"
+
+msgctxt "UObjectToolTips,ModMultiplayerSubsystem:SynchronizeServer"
+msgid "@brief Reloads configured server requirements and queues headless\nsynchronization.\n@details Unversioned managed packages follow the update switches and\nexisting profile pins.\n@return True when queued. No configured manifest or a busy instance\nreturns false with Error.\n@param Error Diagnostic populated when the operation fails."
+msgstr "重新加载服务器要求并将无界面同步任务加入队列。"
+
+msgctxt "UObjectToolTips,ModPackItem"
+msgid "Exact portable pack requirement with optional acquisition hints."
+msgstr "包含指定版本和可选下载提示的整合包要求。"
+
+msgctxt "UObjectToolTips,ModPackItem:Guid"
+msgid "Only the GUID identifies the requested mod."
+msgstr "仅通过 GUID 标识所需的 Mod。"
+
+msgctxt "UObjectToolTips,ModPackItem:ItemId"
+msgid "Opaque provider item ID, never interpreted as a local path."
+msgstr "平台条目 ID，不能解释为本地路径。"
+
+msgctxt "UObjectToolTips,ModPackItem:Provider"
+msgid "Optional distribution instance supplied by the exporting game."
+msgstr "导出游戏提供的可选分发平台实例。"
+
+msgctxt "UObjectToolTips,ModPackItem:Version"
+msgid "Required published package version."
+msgstr "要求的已发布包版本。"
+
+msgctxt "UObjectToolTips,ModProfile"
+msgid "Portable profile. The default profile follows discovery by default."
+msgstr "可移植的配置方案。默认方案会跟随发现的安装项。"
+
+msgctxt "UObjectToolTips,ModProfile:Mods"
+msgid "At most one override per GUID."
+msgstr "每个 GUID 最多有一个覆盖项。"
+
+msgctxt "UObjectToolTips,ModProfile:Name"
+msgid "Unique case-insensitive label, never used as a filesystem path."
+msgstr "忽略大小写的唯一名称，不用作文件系统路径。"
+
+msgctxt "UObjectToolTips,ModProfile:bEnableByDefault"
+msgid "Selection for GUIDs with no explicit preference."
+msgstr "没有显式偏好时采用的启用状态。"
+
+msgctxt "UObjectToolTips,ModProfileEntry"
+msgid "Explicit preference for one GUID, independent of installation source."
+msgstr "针对单个 GUID 的显式偏好，与安装来源无关。"
+
+msgctxt "UObjectToolTips,ModProfileEntry:Guid"
+msgid "Identity shared by all installed versions."
+msgstr "所有已安装版本共用的标识。"
+
+msgctxt "UObjectToolTips,ModProfileEntry:Order"
+msgid "@brief Tie-break rank among packages with no pending dependencies.\nINDEX_NONE restores GUID order."
+msgstr "没有待满足依赖的包之间的排序优先级。INDEX_NONE 表示未指定。"
+
+msgctxt "UObjectToolTips,ModProfileEntry:PinnedVersion"
+msgid "Empty selects the latest compatible version."
+msgstr "留空时选择最新的兼容版本。"
+
+msgctxt "UObjectToolTips,ModProfileEntry:Settings"
+msgid "Optional game-defined settings, kept separate for each profile."
+msgstr "由游戏定义的可选设置，各配置方案分别保存。"
+
+msgctxt "UObjectToolTips,ModProfileEntry:bEnabled"
+msgid "Whether the profile requests this mod."
+msgstr "配置方案是否要求启用此 Mod。"
+
+msgctxt "UObjectToolTips,ModProfilesProjectSettings"
+msgid "Player access to named configurations and Mod packs."
+msgstr "控制玩家可使用的配置方案和整合包功能。"
+
+msgctxt "UObjectToolTips,ModProfilesProjectSettings:bEnableModPacks"
+msgid "Enable Mod pack operations."
+msgstr "启用 Mod 整合包操作。"
+
+msgctxt "UObjectToolTips,ModProfilesProjectSettings:bEnableProfiles"
+msgid "Allow switching named Mod profiles."
+msgstr "允许切换命名的 Mod 配置方案。"
+
+msgctxt "UObjectToolTips,ModProjectProvider"
+msgid "Editable configuration of one named distribution provider."
+msgstr "编辑指定分发平台实例的配置。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:ApiKey"
+msgid "This value ships with the game. Do not enter a private token."
+msgstr "此值会随游戏分发，请勿填写私人令牌。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:BaseUrl"
+msgid "Base service URL for the selected platform."
+msgstr "所选平台的服务基础地址。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:GameDomain"
+msgid "Game domain used by the Nexus API."
+msgstr "Nexus API 使用的游戏域名。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:GameId"
+msgid "Game identifier assigned by the platform."
+msgstr "平台分配的游戏标识。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:InstanceName"
+msgid "Name from EnabledProviders that identifies the INI section."
+msgstr "启用平台列表中的名称，用于确定 INI 配置节。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:LoginMode"
+msgid "Allowed authentication method for this instance."
+msgstr "此实例允许使用的认证方式。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:LogoPath"
+msgid "Image used for mod.io publishing."
+msgstr "发布到 mod.io 时使用的图片。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:Portal"
+msgid "Portal identifier for mod.io."
+msgstr "mod.io 的门户标识符。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:ProviderClass"
+msgid "Generated class path for a Blueprint provider."
+msgstr "蓝图分发平台的生成类路径。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:Type"
+msgid "Leave empty to use the instance name as the provider type."
+msgstr "留空时使用平台实例名作为类型。"
+
+msgctxt "UObjectToolTips,ModProjectProvider:UploadUrl"
+msgid "HTTP publishing endpoint."
+msgstr "通过 HTTP 发布的目标地址。"
+
+msgctxt "UObjectToolTips,ModProviderBlueprintContext"
+msgid "@brief Per-call inputs for a trusted Blueprint adapter or login service.\nDo not persist the token."
+msgstr "仅供可信蓝图适配器或登录服务本次调用使用。不要保存令牌。"
+
+msgctxt "UObjectToolTips,ModProviderBlueprintContext:AccessToken"
+msgid "Game-provided token, empty when absent, expired or anonymous."
+msgstr "游戏提供的令牌。缺失、过期或匿名时为空。"
+
+msgctxt "UObjectToolTips,ModProviderBlueprintContext:AccountId"
+msgid "User identity selected for this request, empty for anonymous access."
+msgstr "为本次请求选择的用户身份，匿名时为空。"
+
+msgctxt "UObjectToolTips,ModProviderBlueprintContext:LocalUserIndex"
+msgid "Player slot, or INDEX_NONE when the request carries no local identity."
+msgstr "玩家槽位。请求不含本地身份时为 INDEX_NONE。"
+
+msgctxt "UObjectToolTips,ModProviderBlueprintContext:Settings"
+msgid "Instance name, section and effective authorization policy."
+msgstr "实例名称、配置节和实际授权策略。"
+
+msgctxt "UObjectToolTips,ModProviderCredentials"
+msgid "@brief Credentials supplied by a game login flow. The framework never\nserializes them to configuration or saves."
+msgstr "游戏登录流程提供的凭据。框架不会将其写入配置。"
+
+msgctxt "UObjectToolTips,ModProviderCredentials:AccessToken"
+msgid "Opaque provider token. Do not log this value."
+msgstr "平台提供的不透明令牌。请勿将此值写入日志。"
+
+msgctxt "UObjectToolTips,ModProviderCredentials:AccountId"
+msgid "Account associated with the token, if known."
+msgstr "已知时提供令牌关联的账号。"
+
+msgctxt "UObjectToolTips,ModProviderCredentials:ExpiresAt"
+msgid "UTC expiry. The zero timestamp means no known expiry."
+msgstr "UTC 到期时间，零表示未知。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary"
+msgid "@brief Blueprint access to the same registry, policy and player sessions\nused by native callers."
+msgstr "在蓝图中使用与原生调用者相同的注册表、策略和玩家会话。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:ClearModProviderSession"
+msgid "@brief Clears this player's token and cancels previous operations.\nReturns false for an unavailable identity.\n@param Controller Controller of the local account, or null for a server.\n@param Provider Configured distribution instance name.\n@return True if the identified session was cleared."
+msgstr "清除此玩家的令牌并取消此前的操作。会话不可用时返回 false。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:GetEnabledModProviders"
+msgid "@brief Returns enabled names in configuration order. A disabled master\nswitch yields an empty list."
+msgstr "按配置顺序返回启用的平台名称。总开关关闭时返回空列表。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:GetModDistributionSettings"
+msgid "@brief Reads current game configuration including the local import\nfallback.\n@return Effective settings for the current game."
+msgstr "读取游戏的实际分发设置，包括本地导入的默认策略。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:GetModProviderSession"
+msgid "@brief Returns non-secret status for a local or server session. An\ninvalid identity clears Session and returns false.\n@param Controller Controller of the local account, or null for a server.\n@param Provider Configured distribution instance name.\n@param Session Receives the non-secret session snapshot.\n@return True if the requested account status is available."
+msgstr "返回本地或服务器会话的非敏感状态。身份无效时清空输出。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:GetModProviderSettings"
+msgid "@brief Resolves an enabled provider, or the default for None. Returns\nfalse and clears Settings on failure.\n@param Provider Configured distribution instance name.\n@param Settings Resolved game configuration.\n@return True when the route is enabled and configured."
+msgstr "获取已启用的平台配置。传入 None 选择默认平台，失败时清空设置并返回 false。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:RegisterBlueprintModProvider"
+msgid "@brief Registers a Blueprint event as a provider factory for Type.\n@pre Keep the event target alive until unregistration. Complete each\naccepted request once.\n@validation Rejects empty capabilities, missing handlers and duplicate or\nempty type names.\n@param Handler Event invoked by the dispatcher.\n@param Operations Capabilities implemented by the adapter.\n@param Type Registered provider implementation name.\n@return True when the Blueprint factory was installed."
+msgstr "将蓝图事件注册为指定类型的平台工厂。在注销前须保持事件目标有效。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:SetModProviderLoginService"
+msgid "@brief Binds the game's login event for this local player and instance.\nAn unbound event removes it.\n@validation Rejects remote controllers, disabled providers and anonymous\naccess.\n@param Controller Controller of the local account, or null for a server.\n@param Handler Event invoked by the dispatcher.\n@param Provider Configured distribution instance name.\n@return True if the service was bound to this session."
+msgstr "绑定当前本地玩家与平台实例的登录事件，传入未绑定事件可移除服务。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:SetModProviderSession"
+msgid "@brief Replaces a session with in-memory game credentials.\n@validation Rejects remote controllers and delegates policy and token\nvalidity to SetSession.\n@param Controller Controller of the local account, or null for a server.\n@param Credentials Account credentials held only for the session.\n@param Provider Configured distribution instance name.\n@return True when the supplied login was accepted."
+msgstr "用游戏提供的凭据替换内存中的会话。拒绝远程控制器和无效凭据。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:SupportsModProviderOperation"
+msgid "@brief Checks configured operations and the registered adapter's\ncapabilities without initiating login.\n@param Operation Requested provider capability.\n@param Provider Configured distribution instance name.\n@return True when the selected route implements the operation."
+msgstr "根据配置及已注册适配器的能力判断平台是否支持操作，不发起请求。"
+
+msgctxt "UObjectToolTips,ModProviderLibrary:UnregisterBlueprintModProvider"
+msgid "@brief Unregisters a Blueprint provider type, cancelling outstanding\ncalls. Native registrations are unaffected.\n@param Type Registered provider implementation name."
+msgstr "注销蓝图平台类型并取消未完成的请求，不移除原生注册。"
+
+msgctxt "UObjectToolTips,ModProviderReply"
+msgid "@brief Single-use reply retained by the dispatcher until completion or\ncancellation, including inline callbacks."
+msgstr "由分派器持有的一次性响应，直到请求完成或取消。支持在调用中直接完成。"
+
+msgctxt "UObjectToolTips,ModProviderReply:Complete"
+msgid "@brief Completes an adapter operation or reports a login failure.\n@validation The dispatcher checks file delivery and item provenance. Late\ncalls have no effect.\n@param Result Operation outcome or completed scan."
+msgstr "完成适配器操作或报告登录失败。分派器会核对文件及条目来源，忽略迟到的响应。"
+
+msgctxt "UObjectToolTips,ModProviderReply:CompleteLogin"
+msgid "@brief Supplies a successful login to the waiting player session.\n@validation The session checks account continuity, token presence and\nexpiry. Only login replies accept this call.\n@param Credentials Account credentials held only for the session."
+msgstr "向等待中的玩家会话提交登录凭据。会话会检查账号一致性与凭据有效期。"
+
+msgctxt "UObjectToolTips,ModProviderReply:OnCancelled"
+msgid "@brief Broadcast after the request has detached. Further reports and\ncompletions are ignored."
+msgstr "请求解除关联后广播。后续进度和完成消息均会被忽略。"
+
+msgctxt "UObjectToolTips,ModProviderReply:ReportProgress"
+msgid "@brief Reports byte progress while a transfer is active. A non-positive\ntotal represents an unknown size.\n@param Total Total count reported by the source when available.\n@param Transferred Number of bytes processed so far."
+msgstr "报告已传输的字节数。总数小于或等于零表示未知。"
+
+msgctxt "UObjectToolTips,ModProviderRequest"
+msgid "@brief Input for one operation. Providers translate paging, filters and\nvisibility into their own protocol."
+msgstr "一次操作的输入。分发平台负责转换分页、筛选和可见性设置。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Categories"
+msgid "Optional category filters."
+msgstr "可选的分类筛选条件。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:FilePath"
+msgid "@brief Absolute local upload source or caller-reserved temporary download\ndestination."
+msgstr "本地上传源文件或调用者预留的临时下载路径，须使用绝对路径。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:GameVersion"
+msgid "Optional host version filter."
+msgstr "可选的宿主版本筛选条件。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Listing"
+msgid "Guid or ItemId selects the target. Version selects a particular release."
+msgstr "通过 GUID 或条目 ID 指定目标，可指定具体发行版本。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Operation"
+msgid "Selects which fields the provider consumes."
+msgstr "决定平台使用哪些输入字段。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Page"
+msgid "Zero-based page number."
+msgstr "从零开始的页码。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:PageSize"
+msgid "Requested number of records per page."
+msgstr "每页请求的记录数。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Platform"
+msgid "Optional target platform filter."
+msgstr "可选的目标平台筛选条件。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Query"
+msgid "Free-text catalog search."
+msgstr "目录全文搜索内容。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Sort"
+msgid "Provider sort expression, empty for the service default."
+msgstr "平台排序表达式，留空使用服务默认排序。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Tags"
+msgid "Optional tag filters."
+msgstr "可选的标签筛选条件。"
+
+msgctxt "UObjectToolTips,ModProviderRequest:Visibility"
+msgid "Provider publication visibility."
+msgstr "在平台发布时采用的可见性。"
+
+msgctxt "UObjectToolTips,ModProviderResult"
+msgid "Terminal result for one request, including cancellation or required login."
+msgstr "单次请求的最终结果，包括已取消或需要登录。"
+
+msgctxt "UObjectToolTips,ModProviderResult:ActionUrl"
+msgid "Optional link for a user-mediated action. The dispatcher never opens it."
+msgstr "可选的用户操作链接。分派器不会自动打开。"
+
+msgctxt "UObjectToolTips,ModProviderResult:Error"
+msgid "Human-readable failure without credentials."
+msgstr "不含凭据的可读错误说明。"
+
+msgctxt "UObjectToolTips,ModProviderResult:ErrorCode"
+msgid "Stable failure identifier such as LoginRequired or UserActionRequired."
+msgstr "稳定的错误标识，例如 LoginRequired 或 UserActionRequired。"
+
+msgctxt "UObjectToolTips,ModProviderResult:FilePath"
+msgid "On download success, the exact destination supplied by the caller."
+msgstr "下载成功时返回调用者指定的目标路径。"
+
+msgctxt "UObjectToolTips,ModProviderResult:Items"
+msgid "Returned records, each carrying its source instance and remote identifier."
+msgstr "返回的记录，包含来源实例和远程标识。"
+
+msgctxt "UObjectToolTips,ModProviderResult:Total"
+msgid "Total matches across pages when known."
+msgstr "已知时返回所有页面的匹配总数。"
+
+msgctxt "UObjectToolTips,ModProviderResult:bSuccess"
+msgid "True only when the requested operation completed successfully."
+msgstr "仅当请求成功完成时为真。"
+
+msgctxt "UObjectToolTips,ModProviderSession"
+msgid "@brief Public session status. An adapter's ambient authorization is\nindependent of the game's token."
+msgstr "公开会话状态。平台适配器自身的授权独立于游戏提供的令牌。"
+
+msgctxt "UObjectToolTips,ModProviderSession:AccountId"
+msgid "Current account identifier, empty for anonymous access."
+msgstr "当前账号标识，匿名访问时为空。"
+
+msgctxt "UObjectToolTips,ModProviderSession:ExpiresAt"
+msgid "UTC expiry of the stored token. Zero means unspecified."
+msgstr "已保存令牌的 UTC 到期时间，零表示未指定。"
+
+msgctxt "UObjectToolTips,ModProviderSession:LocalUserIndex"
+msgid "Player slot, or INDEX_NONE for a server or anonymous request."
+msgstr "玩家槽位，服务器或匿名请求为 INDEX_NONE。"
+
+msgctxt "UObjectToolTips,ModProviderSession:LoginMode"
+msgid "Effective login policy for this instance."
+msgstr "此实例实际使用的登录策略。"
+
+msgctxt "UObjectToolTips,ModProviderSession:Provider"
+msgid "Resolved instance name."
+msgstr "解析后的实例名。"
+
+msgctxt "UObjectToolTips,ModProviderSession:bCanRefresh"
+msgid "True when the game installed a refresh service for this session."
+msgstr "游戏已为此会话设置刷新服务时为真。"
+
+msgctxt "UObjectToolTips,ModProviderSession:bHasAccessToken"
+msgid "True while a game-provided token is available and unexpired."
+msgstr "游戏提供的令牌存在且尚未过期时为真。"
+
+msgctxt "UObjectToolTips,ModProviderSettings"
+msgid "@brief Public routing configuration for one provider instance. Additional\nkeys remain in Section."
+msgstr "单个平台实例的公开路由配置。"
+
+msgctxt "UObjectToolTips,ModProviderSettings:BaseUrl"
+msgid "Service endpoint, if configured."
+msgstr "配置的服务端点。"
+
+msgctxt "UObjectToolTips,ModProviderSettings:GameId"
+msgid "Provider-specific game identifier, if configured."
+msgstr "平台专用的游戏标识。"
+
+msgctxt "UObjectToolTips,ModProviderSettings:LoginMode"
+msgid "Authorization policy enforced before dispatch."
+msgstr "分发请求前应用的授权策略。"
+
+msgctxt "UObjectToolTips,ModProviderSettings:Provider"
+msgid "Name in EnabledProviders."
+msgstr "启用平台列表中的实例名称。"
+
+msgctxt "UObjectToolTips,ModProviderSettings:Section"
+msgid "Complete GameMod section name, including the instance suffix."
+msgstr "包含实例后缀的完整 GameMod 配置节名称。"
+
+msgctxt "UObjectToolTips,ModProviderSettings:Type"
+msgid "Factory registration name, defaulting to the instance name."
+msgstr "工厂注册名称，默认为实例名称。"
+
+msgctxt "UObjectToolTips,ModProviderTask"
+msgid "@brief A game-thread task held alive by its pending completion. A null\ncontroller denotes the server session."
+msgstr "在游戏线程上运行，等待完成期间保持有效。控制器为空时使用服务器会话。"
+
+msgctxt "UObjectToolTips,ModProviderTask:Cancel"
+msgid "@brief Requests cancellation before or during execution. Repeated calls\nand late cancellation are ignored."
+msgstr "在执行前或执行期间请求取消。重复或过晚的取消请求无效。"
+
+msgctxt "UObjectToolTips,ModProviderTask:OnCancelled"
+msgid "Cancellation took effect before completion."
+msgstr "取消请求在操作完成前生效。"
+
+msgctxt "UObjectToolTips,ModProviderTask:OnFailed"
+msgid "The result contains a diagnostic and may include a user action URL."
+msgstr "结果中包含诊断信息，也可能包含需要用户打开的操作链接。"
+
+msgctxt "UObjectToolTips,ModProviderTask:OnProgress"
+msgid "A provider reported transferred bytes. Total may be unknown."
+msgstr "分发平台报告已传输的字节数。总数可能未知。"
+
+msgctxt "UObjectToolTips,ModProviderTask:OnSucceeded"
+msgid "The operation completed successfully."
+msgstr "操作成功完成时触发。"
+
+msgctxt "UObjectToolTips,ModPublishDestination"
+msgid "One enabled provider instance and the author's choice of remote item."
+msgstr "已启用的分发平台及作者选择的远程条目。"
+
+msgctxt "UObjectToolTips,ModPublishDestination:ItemId"
+msgid "@brief Existing remote work to associate explicitly. Empty uses the saved\nassociation or creates a new item."
+msgstr "明确关联已有的远程作品。留空沿用已保存的关联。"
+
+msgctxt "UObjectToolTips,ModPublishDestination:Provider"
+msgid "Provider instance name from the game's distribution settings."
+msgstr "游戏分发设置中的平台实例名称。"
+
+msgctxt "UObjectToolTips,ModPublishDestination:Visibility"
+msgid "Provider visibility for both creation and updates."
+msgstr "创建和更新条目时使用的可见性。"
+
+msgctxt "UObjectToolTips,ModPublishDraft"
+msgid "@brief Serializable author inputs. Identity, version, target platforms\nand native status come from the archives."
+msgstr "可保存的作者输入。标识、版本、目标平台和代码信息从包中读取。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Author"
+msgid "Author's public display name."
+msgstr "作者公开显示的名称。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Categories"
+msgid "Provider category names."
+msgstr "平台分类名称。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Changelog"
+msgid "Release notes for this version."
+msgstr "此版本的发行说明。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Description"
+msgid "Public item description before screenshot links."
+msgstr "截图链接前的公开条目说明。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Destinations"
+msgid "Only these named provider instances receive the selected files, in order."
+msgstr "仅向列出的平台实例依次发送所选文件。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Files"
+msgid "@brief Explicit .mod files for one GUID and version, relative to the\nauthor project or absolute."
+msgstr "指定同一 GUID 和版本的 .mod 文件，支持相对作者工程的路径。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:License"
+msgid "Public licensing terms or license identifier."
+msgstr "公开许可条款或许可证标识。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:ProjectFile"
+msgid "@brief Standalone author .uproject, relative to the running project or\nabsolute. Empty uses the running project."
+msgstr "独立作者工程的 .uproject 文件，可使用绝对路径或相对当前工程的路径。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Screenshots"
+msgid "Ordered, captioned links shared through the common listing contract."
+msgstr "按显示顺序排列的截图链接和图注。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Tags"
+msgid "Author-supplied discovery tags."
+msgstr "作者提供的检索标签。"
+
+msgctxt "UObjectToolTips,ModPublishDraft:Title"
+msgid "Optional storefront title. Defaults to the package's own name."
+msgstr "可选的展示标题，默认使用包名。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt"
+msgid "@brief Receipt for one provider and one target archive, persisted before\nproceeding to the next file."
+msgstr "记录一次归档发布到一个平台的结果，再继续处理下一项。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:ActionUrl"
+msgid "@brief Interactive sign-in or consent URL for this call only. Excluded\nfrom saved history."
+msgstr "仅供本次交互登录或授权使用的链接，不写入历史记录。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:CompletedAt"
+msgid "UTC completion time in ISO 8601."
+msgstr "ISO 8601 格式的 UTC 完成时间。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:Error"
+msgid "Failure details, empty on success."
+msgstr "失败详情，成功时为空。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:ErrorCode"
+msgid "Provider or local failure code, empty on success."
+msgstr "平台或本地错误代码，成功时为空。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:FilePath"
+msgid "Absolute upload source path used for retry selection."
+msgstr "用于选择重试文件的上传源绝对路径。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:Guid"
+msgid "Mod identity read from the package."
+msgstr "从包中读取的 Mod 标识。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:ItemId"
+msgid "Remote item shared across target archives and versions on this provider."
+msgstr "此平台上各目标归档和版本共用的远程条目。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:Platforms"
+msgid "Platforms covered by this archive."
+msgstr "此归档支持的平台。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:Provider"
+msgid "Provider instance that handled the operation."
+msgstr "处理此次操作的平台实例。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:Version"
+msgid "Version read from this archive."
+msgstr "从此归档读取的版本。"
+
+msgctxt "UObjectToolTips,ModPublishReceipt:bSuccess"
+msgid "True when the provider acknowledged publication and the item ID is known."
+msgstr "平台确认发布成功且已获得条目 ID 时为真。"
+
+msgctxt "UObjectToolTips,ModPublishReport"
+msgid "Batch outcome or ordered history for a single Mod."
+msgstr "单个 Mod 的批量操作结果或按时间排序的历史。"
+
+msgctxt "UObjectToolTips,ModPublishReport:Error"
+msgid "Batch-level error, including preflight or persistence failures."
+msgstr "整批操作的错误，包括预检和持久化失败。"
+
+msgctxt "UObjectToolTips,ModPublishReport:Receipts"
+msgid "Completed operations, oldest first, including partial successes on failure."
+msgstr "按时间从早到晚列出已完成的操作，包含部分成功的结果。"
+
+msgctxt "UObjectToolTips,ModPublishReport:bSuccess"
+msgid "@brief True if all selected transfers and history writes succeeded, or\nhistory was loaded."
+msgstr "所有传输及历史记录写入成功，或成功读取历史记录时为真。"
+
+msgctxt "UObjectToolTips,ModPublishScreenshot"
+msgid "@brief A public image the author has already hosted. Local screenshots\nare never uploaded implicitly."
+msgstr "作者已托管的公开图片。不会上传本地截图。"
+
+msgctxt "UObjectToolTips,ModPublishScreenshot:Caption"
+msgid "Plain text shown with the image link in the listing description."
+msgstr "在发布说明中与图片链接一起显示的文字。"
+
+msgctxt "UObjectToolTips,ModPublishScreenshot:Url"
+msgid "@brief Public HTTP(S) image URL. The first image also supplies the\nlisting preview."
+msgstr "公开的 HTTP 或 HTTPS 图片链接。首张图片也用作预览图。"
+
+msgctxt "UObjectToolTips,ModPublishingLibrary"
+msgid "@brief Editor Blueprint operations shared with the headless ModPublishing\ncommandlet."
+msgstr "编辑器蓝图与无界面 ModPublishing 命令共享的发布操作。"
+
+msgctxt "UObjectToolTips,ModPublishingLibrary:GetPublishHistory"
+msgid "@brief Returns local history and remote item associations for an author\nproject and GUID.\n@validation Checks the .uproject and history identity. Missing history is\nan empty success.\n@failure Reports malformed or unreadable history without rewriting it.\n@param Guid Persistent identity assigned by the Mod author.\n@param ProjectFile Author project descriptor path.\n@return Saved outcomes for the selected project and Mod."
+msgstr "获取作者工程的本地发布历史及远程条目关联。"
+
+msgctxt "UObjectToolTips,ModPublishingLibrary:LoadPublishDraft"
+msgid "@brief Reads a JSON draft without contacting providers.\n@validation Checks file access and reflected field types. Publication\nvalidates the selected archives.\n@failure Returns false with Error and clears Draft.\n@param Draft Author's publication metadata and target list.\n@param Error Diagnostic populated when the operation fails.\n@param FilePath Local archive path."
+msgstr "读取本地 JSON 草稿，不连接分发平台。"
+
+msgctxt "UObjectToolTips,ModPublishingLibrary:PublishMod"
+msgid "@brief Explicitly submits a draft or retries its failed files on the game\nthread.\n@pre Keep selected files unchanged until completion.\n@validation Delegates to Mod::Publishing::Publish. Complete must be bound\nto start.\n@failure A bound delegate receives partial receipts and the error once.\n@param Complete Receives the final outcome once.\n@param Draft Author's publication metadata and target list.\n@param Mode Requested publication behavior."
+msgstr "在游戏线程上发布草稿，或重试上次失败的文件。"
+
+msgctxt "UObjectToolTips,ModPublishingLibrary:ReadModListing"
+msgid "@brief Reads a Mod's identity and supported platforms.\n@validation Checks metadata, the manifest digest and exact payload\nranges, independently of the host. Payload bytes remain unread.\n@failure Clears Listing and returns false with Error.\n@param Error Diagnostic populated when the operation fails.\n@param FilePath Local archive path.\n@param Listing Listing metadata for the selected release."
+msgstr "读取 Mod 标识与支持的平台，并检查包元数据。"
+
+msgctxt "UObjectToolTips,ModPublishingLibrary:SavePublishDraft"
+msgid "@brief Stores an editable draft, including incomplete drafts, as JSON at\nthe caller's chosen path.\n@validation Checks serialization and replacement. Publication performs\nall content checks.\n@failure Returns false with Error and leaves the existing draft intact.\n@param Draft Author's publication metadata and target list.\n@param Error Diagnostic populated when the operation fails.\n@param FilePath Local archive path."
+msgstr "在指定位置将可编辑的发布草稿保存为 JSON，可保存未填完的草稿。"
+
+msgctxt "UObjectToolTips,ModRuntimeState"
+msgid "Desired and live state for a single GUID at the time of the query."
+msgstr "查询时此 GUID 的预期状态和实际运行状态。"
+
+msgctxt "UObjectToolTips,ModRuntimeState:Guid"
+msgid "GUID supplied to the query."
+msgstr "查询时指定的 GUID。"
+
+msgctxt "UObjectToolTips,ModRuntimeState:LoadedVersion"
+msgid "Empty when no version is available from the live loader."
+msgstr "运行中的加载器没有提供版本时为空。"
+
+msgctxt "UObjectToolTips,ModRuntimeState:PinnedVersion"
+msgid "Exact profile lock, including one on a disabled mod."
+msgstr "配置方案锁定的准确版本，包含禁用的 Mod。"
+
+msgctxt "UObjectToolTips,ModRuntimeState:SelectedVersion"
+msgid "Empty when the mod is excluded or the plan is invalid."
+msgstr "Mod 未选中或方案无效时为空。"
+
+msgctxt "UObjectToolTips,ModRuntimeState:bEnabled"
+msgid "Selection requested by the active profile before graph resolution."
+msgstr "依赖解析前，当前方案要求的启用状态。"
+
+msgctxt "UObjectToolTips,ModRuntimeState:bInstalled"
+msgid "Whether discovery currently lists any version."
+msgstr "当前是否发现已安装的版本。"
+
+msgctxt "UObjectToolTips,ModRuntimeState:bPendingRestart"
+msgid "Whether adopting this change depends on a new session or restart."
+msgstr "更改是否依赖新会话或重启才能生效。"
+
+msgctxt "UObjectToolTips,ModSdkDependency"
+msgid "An exact authoring dependency in the same SDK catalog."
+msgstr "同一 SDK 目录中的指定版本开发依赖项。"
+
+msgctxt "UObjectToolTips,ModSdkDependency:PluginName"
+msgid "Name of the required plugin, without .uplugin."
+msgstr "依赖的插件名称，不含 .uplugin 扩展名。"
+
+msgctxt "UObjectToolTips,ModSdkDependency:Version"
+msgid "Required three-part SDK version."
+msgstr "需要的三段式 SDK 版本号。"
+
+msgctxt "UObjectToolTips,ModSdkDistributionLibrary"
+msgid "@brief Explicit synchronous operations for SDK publishers and standalone\nauthor projects."
+msgstr "供 SDK 发布者和独立作者使用的同步操作。"
+
+msgctxt "UObjectToolTips,ModSdkDistributionLibrary:DistributeGameSDK"
+msgid "@brief Runs a catalog or project action against copy-ready SDK plugins.\n@pre Call on the game thread with a trusted catalog. Close the target\nproject before replacing loaded binaries.\n@validation Checks bundle manifests, platform, UE build, game version,\nreferences and dependency versions.\n@sideeffects Publish adds one immutable release. Lock writes only the\nlock. Download and Update stage plugins before replacing them, keep\nprevious copies under Saved and commit the lock last. Check is read-only.\n@failure Returns diagnostics. On install failure the previous directories\nare restored where possible.\n@param Action Requested operation.\n@param Request Parameters for the current operation.\n@return Result of the requested SDK operation."
+msgstr "对可直接复制的 SDK 插件执行目录或项目操作。"
+
+msgctxt "UObjectToolTips,ModSdkRelease"
+msgid "@brief Release descriptor stored next to Manifest.json and in the\nauthor's Config/ModSDK.lock.json."
+msgstr "与 Manifest.json 一同保存的 SDK 发行版说明。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:DevelopmentDependencies"
+msgid "@brief Direct requirements in a catalog release, resolved transitive\nrequirements in a project lock."
+msgstr "发行目录中的直接依赖，解析后包括传递依赖。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:EditorArchitecture"
+msgid "CPU architecture of the SDK authoring Editor binaries."
+msgstr "SDK 作者编辑器二进制文件的处理器架构。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:EditorBuildId"
+msgid "@brief Build ID from the SDK's editor record, checked against\nUnrealEditor.modules."
+msgstr "SDK 编辑器记录中的构建 ID，用于与本机编辑器比较。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:EditorPlatform"
+msgid "Platform of the SDK authoring Editor binaries."
+msgstr "SDK 作者编辑器二进制文件的目标平台。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:EngineVersion"
+msgid "UE major, minor and patch version of the publishing Editor."
+msgstr "发布时使用的 UE 编辑器主版本、次版本和补丁号。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:GameId"
+msgid "Game project identifier from the bundle, independent of any Mod GUID."
+msgstr "包中的游戏项目标识，独立于 Mod GUID。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:GameVersion"
+msgid "Game release this bundle targets."
+msgstr "此 SDK 对应的游戏发行版本。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:PluginName"
+msgid "Plugin name from the SDK bundle."
+msgstr "SDK 包中的插件名。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:ProjectDependencies"
+msgid "@brief Additional root dependencies selected by this project, retained\nacross updates."
+msgstr "项目额外选择的根依赖，更新时保留。"
+
+msgctxt "UObjectToolTips,ModSdkRelease:Version"
+msgid "Exact SDK version."
+msgstr "确切的 SDK 版本。"
+
+msgctxt "UObjectToolTips,ModSdkReport"
+msgid "@brief Result of one explicit SDK action, including diagnostics for\nincomplete author projects."
+msgstr "单次 SDK 操作的结果及兼容性诊断信息。"
+
+msgctxt "UObjectToolTips,ModSdkReport:AvailableVersion"
+msgid "Newest compatible version found when a catalog was supplied."
+msgstr "指定目录中最新的兼容版本。"
+
+msgctxt "UObjectToolTips,ModSdkReport:BackupDirectory"
+msgid "Previous plugin directories preserved when replacing a project's SDK files."
+msgstr "替换项目 SDK 文件时保留的旧插件目录。"
+
+msgctxt "UObjectToolTips,ModSdkReport:Directory"
+msgid "Published catalog directory or project plugin directory."
+msgstr "已发布的目录路径或项目插件目录。"
+
+msgctxt "UObjectToolTips,ModSdkReport:Error"
+msgid "@brief Actionable failure details. An incompatible Check also returns the\nobserved versions."
+msgstr "失败原因和处理建议。检查不兼容时仍提供版本信息。"
+
+msgctxt "UObjectToolTips,ModSdkReport:InstalledVersion"
+msgid "Installed root SDK version, empty when absent."
+msgstr "已安装的根 SDK 版本，未安装时为空。"
+
+msgctxt "UObjectToolTips,ModSdkReport:LockedVersion"
+msgid "Version pinned in the selected project, empty without a lock."
+msgstr "项目锁定的版本，未锁定时为空。"
+
+msgctxt "UObjectToolTips,ModSdkReport:MissingDependencies"
+msgid "Required plugins absent, disabled or at a different version during Check."
+msgstr "检查时缺失、未启用或版本不符的依赖插件。"
+
+msgctxt "UObjectToolTips,ModSdkReport:Release"
+msgid "Selected or inspected release with resolved development dependencies."
+msgstr "选中或检查的发行版，包含解析后的开发依赖。"
+
+msgctxt "UObjectToolTips,ModSdkReport:bCompatible"
+msgid "The selected bundle matches the requested game and the authoring Editor."
+msgstr "所选 SDK 与目标游戏及作者编辑器匹配。"
+
+msgctxt "UObjectToolTips,ModSdkReport:bReferenced"
+msgid "The installed SDK is enabled explicitly or by its plugin descriptor."
+msgstr "已安装的 SDK 由项目显式启用或由插件描述文件默认启用。"
+
+msgctxt "UObjectToolTips,ModSdkReport:bSuccess"
+msgid "@brief Whether the requested action completed, including all required\ndevelopment plugins."
+msgstr "请求的操作及所需的开发依赖处理全部成功时为真。"
+
+msgctxt "UObjectToolTips,ModSdkReport:bUpdateAvailable"
+msgid "A numerically newer compatible SDK exists in the supplied catalog."
+msgstr "指定目录中存在版本号更高的兼容 SDK。"
+
+msgctxt "UObjectToolTips,ModSdkRequest"
+msgid "JSON and Blueprint inputs shared by Editor authoring and headless jobs."
+msgstr "编辑器和无界面任务共用的 JSON 与蓝图输入。"
+
+msgctxt "UObjectToolTips,ModSdkRequest:BundleDirectory"
+msgid "@brief Explicit copy-ready SDK directory containing Manifest.json and the\n.uplugin. Used only for Publish."
+msgstr "可直接复制的 SDK 目录，包含 Manifest.json 和插件文件。"
+
+msgctxt "UObjectToolTips,ModSdkRequest:CatalogDirectory"
+msgid "@brief Trusted catalog root, local or mounted. May be empty for an\noffline project Check."
+msgstr "可信的本地或挂载目录根路径。离线检查时可留空。"
+
+msgctxt "UObjectToolTips,ModSdkRequest:DevelopmentDependencies"
+msgid "@brief Exact release dependencies for Publish, or additional project\ndependencies for selection and updates."
+msgstr "发布时的精确版本依赖或项目的额外依赖。"
+
+msgctxt "UObjectToolTips,ModSdkRequest:GameVersion"
+msgid "@brief Target game release. Defaults to the current lock or installed\nSDK's game version."
+msgstr "目标游戏版本。默认使用锁定记录或已安装 SDK 中的游戏版本。"
+
+msgctxt "UObjectToolTips,ModSdkRequest:PluginName"
+msgid "Root SDK plugin. May be omitted when reading a lock or publishing a bundle."
+msgstr "根 SDK 插件名。读取锁定记录或发布时可省略。"
+
+msgctxt "UObjectToolTips,ModSdkRequest:ProjectFile"
+msgid "@brief Target standalone .uproject. Empty selects the running project.\nIgnored for Publish."
+msgstr "目标独立工程的 .uproject 文件。留空使用当前工程。"
+
+msgctxt "UObjectToolTips,ModSdkRequest:Version"
+msgid "@brief Exact version or empty for the lock (Download), installed SDK\n(Check) or latest compatible version."
+msgstr "指定版本。留空时按操作选择锁定版本、已安装版本或兼容版本。"
+
+msgctxt "UObjectToolTips,ModUpdateResult"
+msgid "A terminal result for one request, including background work."
+msgstr "单次请求的最终结果，包括后台任务。"
+
+msgctxt "UObjectToolTips,ModUpdateResult:Installation"
+msgid "The committed package for a successful installation."
+msgstr "安装成功后已提交的包。"
+
+msgctxt "UObjectToolTips,ModUpdateResult:ModGuid"
+msgid "Declared mod identity, invalid for an entire subscription list."
+msgstr "声明的 Mod 标识。查询整个订阅列表时无效。"
+
+msgctxt "UObjectToolTips,ModUpdateResult:Operation"
+msgid "Requested operation, including unavailable or failed work."
+msgstr "所请求的操作，包括不可用或失败的操作。"
+
+msgctxt "UObjectToolTips,ModUpdateResult:Provider"
+msgid "Configured provider instance that handled this request."
+msgstr "处理本次请求的已配置平台实例。"
+
+msgctxt "UObjectToolTips,ModUpdateResult:RequestId"
+msgid "Unique request ID, replaced on retry."
+msgstr "唯一请求 ID，重试时会重新分配。"
+
+msgctxt "UObjectToolTips,ModUpdateResult:Result"
+msgid "@brief Releases, subscriptions or a provider diagnostic.\n@details Items include Changelog for each available release.\nSuccessful checks with no newer release return an empty list.\nActionUrl is for the game's UI and is never opened automatically."
+msgstr "发行版、订阅项或平台诊断信息。"
+
+msgctxt "UObjectToolTips,ModUpdateResult:bAutomatic"
+msgid "True for scheduled work and automatic follow-up requests."
+msgstr "计划任务和自动发起的后续请求为真。"
+
+msgctxt "UObjectToolTips,ModUpdatesProjectSettings"
+msgid "Update checks and management of installed versions."
+msgstr "检查更新并管理已安装版本。"
+
+msgctxt "UObjectToolTips,ModUpdatesProjectSettings:bEnableAutoUpdate"
+msgid "Automatically apply available updates."
+msgstr "自动应用可用更新。"
+
+msgctxt "UObjectToolTips,ModUpdatesProjectSettings:bEnableUpdateCheck"
+msgid "Discover newer Mod releases."
+msgstr "查找更新的 Mod 发行版。"
+
+msgctxt "UObjectToolTips,ModUpdatesProjectSettings:bEnableVersionManagement"
+msgid "Allow management of installed versions."
+msgstr "允许管理已安装的版本。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem"
+msgid "@brief Manages subscriptions and updates for one game instance.\n@details Pass a local player in this instance. Only dedicated servers\nmay pass null for their server session. Each provider has a separate\nqueue and cache per player. An account change retires their old work\nand suppresses delivery to the new account. All calls run on the game\nthread. Invalid handles or empty batches mean no work was accepted.\n@par Cancellation\nCancelRequest stops queued and cancellable work. Remote changes and\ncommitted files can survive cancellation or session teardown."
+msgstr "管理单个游戏实例的订阅和更新。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:CancelRequest"
+msgid "@brief Cancels one request for its originating player.\n@param Player Local player or dedicated server session.\n@param RequestId Handle from this subsystem.\n@return False for a stale handle or an irreversible install."
+msgstr "为最初发起操作的玩家取消一项请求。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:CheckForUpdates"
+msgid "@brief Checks installed versions without downloading them.\n@param Player Local player or dedicated server session.\n@param ModGuids Installed identities, empty for all eligible mods.\n@return Accepted IDs for managed mods with an enabled source."
+msgstr "检查已安装版本的可用更新，不下载文件。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:GetAvailableUpdates"
+msgid "@brief Reads known newer releases with their update notes.\n@param Player Local player or dedicated server session.\n@return Applicable releases from completed checks for this player."
+msgstr "读取已知的新版本及更新说明。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:GetFailedRequests"
+msgid "@brief Reads unresolved failures for this account.\n@param Player Local player or dedicated server session.\n@return Recent failures including required login actions."
+msgstr "读取当前账号尚未解决的失败请求。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:GetSubscriptions"
+msgid "@brief Reads confirmed subscriptions for the current account.\n@param Player Local player or dedicated server session.\n@return Last successful snapshots, empty for an unknown player."
+msgstr "读取当前账号已确认的订阅列表。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:InstallAndSubscribe"
+msgid "@brief Installs a requested mod and follows its actual source.\n@param Player Local player or dedicated server session.\n@param Listing Declared mod GUID and optional source and version.\n@return Update request ID, invalid for a rejected request.\n@details This explicit installation uses Acquire. OnUpdateFinished\nreports the installation and any automatic follow separately.\nFailed subscriptions leave the installed package in place."
+msgstr "安装指定的 Mod 并订阅其实际来源。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:OnUpdateFinished"
+msgid "One terminal event per accepted request in a live session."
+msgstr "在有效会话中，每项已接受的请求结束时触发一次。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:QueryVersionHistory"
+msgid "@brief Requests the release history including changelogs.\n@param Player Local player or dedicated server session.\n@param Listing GUID and optional route for an uninstalled mod.\n@return Request ID, invalid for an unavailable route or feature.\n@post OnUpdateFinished carries all pages in Result.Items."
+msgstr "请求包含更新日志的发行历史。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:RetryFailed"
+msgid "@brief Retries unresolved requests under current policy.\n@param Player Local player or dedicated server session.\n@return New IDs for accepted retries. Never attempts login."
+msgstr "按现行策略重试尚未解决的请求。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:Subscribe"
+msgid "@brief Follows a mod and allows a missing copy to be restored.\n@param Player Local player or dedicated server session.\n@param Listing Declared GUID and optional provider and item ID.\n@return Request ID, invalid for a missing identity or route.\n@post Automatic installation obeys the game's install policy."
+msgstr "订阅指定 Mod，允许恢复本地缺失的副本。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:SyncSubscriptions"
+msgid "@brief Reconciles external subscriptions one provider at a time.\n@param Player Local player or dedicated server session.\n@param Provider One configured instance, or None for all.\n@return Accepted request IDs, one per supporting provider.\n@failure A partial response preserves the preceding snapshot."
+msgstr "逐个平台同步外部订阅。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:Unsubscribe"
+msgid "@brief Stops following an item without uninstalling it.\n@param Player Local player or dedicated server session.\n@param Listing Declared GUID and optional provider and item ID.\n@return Request ID, invalid for a missing identity or route."
+msgstr "取消订阅，不卸载现有副本。"
+
+msgctxt "UObjectToolTips,ModUpdatesSubsystem:UpdateMods"
+msgid "@brief Checks and installs newer versions through acquisition.\n@param Player Local player or dedicated server session.\n@param ModGuids Installed identities, empty for all eligible mods.\n@return Accepted IDs for individually cancellable updates.\n@validation Checks source and version locks again before install."
+msgstr "通过获取子系统检查并安装更新的版本。"

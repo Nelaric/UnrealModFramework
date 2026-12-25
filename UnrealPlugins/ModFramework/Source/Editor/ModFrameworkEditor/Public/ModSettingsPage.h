@@ -13,11 +13,11 @@ UENUM()
 enum class EModSettingOverride : uint8
 {
 	/// Use the runtime default for this setting.
-	Automatic UMETA(DisplayName = "自动"),
+	Automatic,
 	/// Write an explicit true value.
-	Enabled UMETA(DisplayName = "启用"),
+	Enabled,
 	/// Write an explicit false value.
-	Disabled UMETA(DisplayName = "禁用")
+	Disabled
 };
 
 /** @brief Edits the named sections of a single GameMod settings page.

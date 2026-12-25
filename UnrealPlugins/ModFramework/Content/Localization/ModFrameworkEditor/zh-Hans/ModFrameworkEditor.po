@@ -1,0 +1,525 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModFrameworkEditor
+msgid ""
+msgstr ""
+"Project-Id-Version: ModFrameworkEditor\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "BlueprintIntegration,ExportTab"
+msgid "Blueprint Mod Exports"
+msgstr "蓝图 Mod 导出"
+
+msgctxt "BlueprintIntegration,ExportTabTooltip"
+msgid "Edit API, event and hook declarations for this Blueprint"
+msgstr "编辑当前蓝图的 API、Event 和 Hook 导出声明"
+
+msgctxt "BlueprintIntegration,MissingEditor"
+msgid "The Blueprint editor is closed."
+msgstr "蓝图编辑器已关闭"
+
+msgctxt "ModBlueprintExportPanel,APIHeader"
+msgid "API"
+msgstr "API"
+
+msgctxt "ModBlueprintExportPanel,AddEntryTooltip"
+msgid "Create a new {0} export"
+msgstr "新建 {0} 导出"
+
+msgctxt "ModBlueprintExportPanel,AddExport"
+msgid "Add Blueprint Mod export"
+msgstr "添加蓝图 Mod 导出"
+
+msgctxt "ModBlueprintExportPanel,AddExportMenu"
+msgid "Add Export"
+msgstr "添加导出"
+
+msgctxt "ModBlueprintExportPanel,AddExportTooltip"
+msgid "Add an API, event or hook declaration"
+msgstr "添加 API、Event 或 Hook 声明"
+
+msgctxt "ModBlueprintExportPanel,AddNewLabel"
+msgid "Add"
+msgstr "添加"
+
+msgctxt "ModBlueprintExportPanel,CollapseAll"
+msgid "Collapse All Categories"
+msgstr "折叠所有分类"
+
+msgctxt "ModBlueprintExportPanel,EditExportIdentity"
+msgid "Edit Blueprint export identity"
+msgstr "编辑蓝图发行身份"
+
+msgctxt "ModBlueprintExportPanel,EventHeader"
+msgid "Event"
+msgstr "事件"
+
+msgctxt "ModBlueprintExportPanel,ExpandAll"
+msgid "Expand All Categories"
+msgstr "展开所有分类"
+
+msgctxt "ModBlueprintExportPanel,ExplicitOwner"
+msgid "Owning runtime module (leave empty to infer automatically)"
+msgstr "所属 Runtime 模块（留空自动推导）"
+
+msgctxt "ModBlueprintExportPanel,ExportIdentity"
+msgid "Export Identity"
+msgstr "发行身份"
+
+msgctxt "ModBlueprintExportPanel,HookHeader"
+msgid "Hook"
+msgstr "Hook"
+
+msgctxt "ModBlueprintExportPanel,MissingGraphTooltip"
+msgid "{0}\nThe implementation graph is missing or no longer belongs to this declaration."
+msgstr "{0}\n实现图缺失或归属已失效，无法打开。"
+
+msgctxt "ModBlueprintExportPanel,NewEntryName"
+msgid "{0} Name"
+msgstr "{0} 名称"
+
+msgctxt "ModBlueprintExportPanel,OpenGraph"
+msgid "Open Graph"
+msgstr "打开图"
+
+msgctxt "ModBlueprintExportPanel,OpenGraphTooltip"
+msgid "Open the implementation graph for this declaration"
+msgstr "打开这条声明的实现图"
+
+msgctxt "ModBlueprintExportPanel,RemoveExport"
+msgid "Remove Blueprint Mod export"
+msgstr "移除蓝图 Mod 导出"
+
+msgctxt "ModBlueprintExportPanel,RenameExport"
+msgid "Rename Blueprint Mod export"
+msgstr "重命名蓝图 Mod 导出"
+
+msgctxt "ModBlueprintExportPanel,ShowEmptySections"
+msgid "Show Empty Categories"
+msgstr "显示空分类"
+
+msgctxt "ModBlueprintExportPanel,ShowEmptySectionsTooltip"
+msgid "Show categories without export declarations"
+msgstr "显示没有导出声明的分类"
+
+msgctxt "ModBlueprintExportPanel,StableTypeId"
+msgid "Published type ID (leave empty to generate automatically)"
+msgstr "已发布的类型 ID（留空自动生成）"
+
+msgctxt "ModBlueprintExportPanel,UnsupportedBlueprintType"
+msgid "The Blueprint type or editing state prevents creating this kind of export."
+msgstr "当前蓝图类型或编辑状态不能创建此类导出声明"
+
+msgctxt "ModBlueprintExportPanel,ViewOptionsTooltip"
+msgid "View options"
+msgstr "视图选项"
+
+msgctxt "ModBlueprintExports,APISearchGroup"
+msgid "API"
+msgstr "API"
+
+msgctxt "ModBlueprintExports,CompileGraphFailed"
+msgid "Could not generate the function graph for compilation."
+msgstr "无法生成编译函数图。"
+
+msgctxt "ModBlueprintExports,CreateGraphFailed"
+msgid "Could not create the implementation graph."
+msgstr "无法创建实现图"
+
+msgctxt "ModBlueprintExports,DuplicateExportName"
+msgid "The declaration name is already in use."
+msgstr "声明名称重复。"
+
+msgctxt "ModBlueprintExports,DuplicateName"
+msgid "This export name is already in use. Enter a different name."
+msgstr "此导出名称已被使用，请输入其他名称"
+
+msgctxt "ModBlueprintExports,EmptyName"
+msgid "Enter a name."
+msgstr "名称不能为空"
+
+msgctxt "ModBlueprintExports,EventSearchGroup"
+msgid "Event"
+msgstr "事件"
+
+msgctxt "ModBlueprintExports,ExportError"
+msgid ": {0}"
+msgstr "：{0}"
+
+msgctxt "ModBlueprintExports,ExportTooltip"
+msgid "{0}\n{1}"
+msgstr "{0}\n{1}"
+
+msgctxt "ModBlueprintExports,ExportsSearchName"
+msgid "Blueprint Mod Exports"
+msgstr "蓝图 Mod 导出"
+
+msgctxt "ModBlueprintExports,GraphNameUnavailable"
+msgid "This implementation graph name is unavailable."
+msgstr "此实现图名称不可用"
+
+msgctxt "ModBlueprintExports,HookOperationNeedsStage"
+msgid "The {0} hook operation requires the {1} stage."
+msgstr "Hook 操作 {0} 需要开放 {1} 阶段。"
+
+msgctxt "ModBlueprintExports,HookSearchGroup"
+msgid "Hook"
+msgstr "Hook"
+
+msgctxt "ModBlueprintExports,InvalidExportName"
+msgid "The declaration name is invalid."
+msgstr "声明名称无效。"
+
+msgctxt "ModBlueprintExports,InvalidGraphOwner"
+msgid "This declaration does not own its implementation graph. Recreate the declaration."
+msgstr "此声明没有独立持有实现图，请重新创建声明"
+
+msgctxt "ModBlueprintExports,InvalidHookOperation"
+msgid "The allowed operations contain an invalid or duplicate value."
+msgstr "允许操作包含无效值或重复值。"
+
+msgctxt "ModBlueprintExports,InvalidHookStage"
+msgid "The enabled stages contain an invalid or duplicate value."
+msgstr "开放阶段包含无效值或重复值。"
+
+msgctxt "ModBlueprintExports,InvalidImplementationGraph"
+msgid "The declaration does not own a valid implementation graph."
+msgstr "声明未独立持有有效的实现图。"
+
+msgctxt "ModBlueprintExports,MissingHookStage"
+msgid "Enable at least one stage for this hook."
+msgstr "Hook 至少需要开放一个阶段。"
+
+msgctxt "ModBlueprintExports,NameTooLong"
+msgid "The name including the Mod prefix cannot exceed 100 characters."
+msgstr "加上 Mod 前缀后的名称不能超过 100 个字符"
+
+msgctxt "ModBlueprintExports,UnsupportedBlueprintType"
+msgid "This Blueprint type does not support this kind of export."
+msgstr "当前蓝图类型不能创建此类导出声明"
+
+msgctxt "ModExtensionPoint,Cancelled"
+msgid "Cancelled"
+msgstr "已取消"
+
+msgctxt "ModExtensionPoint,Category"
+msgid "Mod|Extension"
+msgstr "Mod|扩展"
+
+msgctxt "ModExtensionPoint,Committed"
+msgid "Committed"
+msgstr "已提交"
+
+msgctxt "ModExtensionPoint,Event"
+msgid "Publish Event {0}"
+msgstr "发布事件 {0}"
+
+msgctxt "ModExtensionPoint,EventAction"
+msgid "Publish Event {0}"
+msgstr "发布事件 {0}"
+
+msgctxt "ModExtensionPoint,Hook"
+msgid "Hook Point {0}"
+msgstr "Hook 点 {0}"
+
+msgctxt "ModExtensionPoint,HookAction"
+msgid "Hook Point {0}"
+msgstr "Hook 点 {0}"
+
+msgctxt "ModExtensionPoint,InvalidDeclaration"
+msgid "@@ has an invalid Mod extension declaration."
+msgstr "@@ 的 Mod 扩展声明无效。"
+
+msgctxt "ModExtensionPoint,MissingEntry"
+msgid "@@ cannot find its runtime extension entry."
+msgstr "@@ 找不到运行时扩展入口。"
+
+msgctxt "ModExtensionPoint,MissingEvent"
+msgid "Publish Event"
+msgstr "发布事件"
+
+msgctxt "ModExtensionPoint,MissingHook"
+msgid "Hook Point"
+msgstr "Hook 点"
+
+msgctxt "ModExtensionPoint,MissingPin"
+msgid "@@ does not match the runtime extension entry."
+msgstr "@@ 与运行时扩展入口不匹配。"
+
+msgctxt "ModExtensionPoint,Result"
+msgid "Result"
+msgstr "结果"
+
+msgctxt "ModExtensionPoint,ReturnValue"
+msgid "Return Value"
+msgstr "返回值"
+
+msgctxt "ModExtensionPoint,Value"
+msgid "Value"
+msgstr "值"
+
+msgctxt "ModFrameworkEditor,AuthorFailed"
+msgid "Could not generate the Mod SDK. See the Output Log for details."
+msgstr "生成 Mod SDK 失败。请查看输出日志。"
+
+msgctxt "ModFrameworkEditor,AuthorLaunchFailed"
+msgid "Could not start ModTool."
+msgstr "无法启动 ModTool。"
+
+msgctxt "ModFrameworkEditor,AuthorSaveFailed"
+msgid "Could not save game assets. Mod SDK generation stopped."
+msgstr "无法保存游戏工程资产，生成 Mod SDK 已停止。"
+
+msgctxt "ModFrameworkEditor,AuthorStarted"
+msgid "Generating Mod SDK"
+msgstr "正在生成 Mod SDK"
+
+msgctxt "ModFrameworkEditor,AuthorSucceeded"
+msgid "Mod SDK generated. Copy it to the Plugins folder of the Mod project."
+msgstr "Mod SDK 已生成，可以复制到 Mod 工程的 Plugins 目录。"
+
+msgctxt "ModFrameworkEditor,Cancel"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "ModFrameworkEditor,Cancelled"
+msgid "Mod development SDK build cancelled."
+msgstr "已取消 Mod 开发 SDK 构建。"
+
+msgctxt "ModFrameworkEditor,Confirm"
+msgid "{0}\n{1}\n\nSave assets and continue building the Mod development SDK?"
+msgstr "{0}\n{1}\n\n保存资产并继续构建 Mod 开发 SDK？"
+
+msgctxt "ModFrameworkEditor,Experimental"
+msgid "Experimental"
+msgstr "实验性"
+
+msgctxt "ModFrameworkEditor,ExperimentalDescription"
+msgid "Experimental features may change. Compatibility and stability are not guaranteed."
+msgstr "实验性功能可能发生变化，兼容性和稳定性尚未得到保证。"
+
+msgctxt "ModFrameworkEditor,Exports"
+msgid "2. API and Event Exports"
+msgstr "2. API 与事件导出"
+
+msgctxt "ModFrameworkEditor,ExportsDescription"
+msgid "Set available scopes, threads, permissions and publishing rules for APIs and events."
+msgstr "设置可用于 API 和事件声明的作用域、线程、权限与发布规则。"
+
+msgctxt "ModFrameworkEditor,Failed"
+msgid "Mod development SDK build failed.\n{0}"
+msgstr "Mod 开发 SDK 构建失败。\n{0}"
+
+msgctxt "ModFrameworkEditor,Feedback"
+msgid "Feedback"
+msgstr "问题反馈"
+
+msgctxt "ModFrameworkEditor,FeedbackTip"
+msgid "Open UnrealModFramework issues on GitHub in a browser."
+msgstr "在浏览器中打开 UnrealModFramework 的 GitHub Issues 页面。"
+
+msgctxt "ModFrameworkEditor,Framework"
+msgid "Mod Framework"
+msgstr "Mod Framework"
+
+msgctxt "ModFrameworkEditor,FrameworkDescription"
+msgid "Configure Mod development, loading and extensions. Settings are saved in Config/DefaultGameMod.ini."
+msgstr "配置 Mod 开发、加载和扩展功能。设置保存在 Config/DefaultGameMod.ini。"
+
+msgctxt "ModFrameworkEditor,Generate"
+msgid "Generate Mod SDK"
+msgstr "生成 Mod SDK"
+
+msgctxt "ModFrameworkEditor,GenerateTip"
+msgid "Generate a Mod SDK for Mod authors from the current game project."
+msgstr "从当前游戏工程生成可直接复制给 Mod 作者的 SDK。"
+
+msgctxt "ModFrameworkEditor,LiveLog"
+msgid "Open Build Log"
+msgstr "打开构建日志"
+
+msgctxt "ModFrameworkEditor,Loading"
+msgid "3. Startup and Loading"
+msgstr "3. 启动与加载"
+
+msgctxt "ModFrameworkEditor,LoadingDescription"
+msgid "Configure how the game discovers, enables and loads Mods at startup."
+msgstr "配置游戏启动时如何发现、启用和加载 Mod。"
+
+msgctxt "ModFrameworkEditor,MissingPlugin"
+msgid "Could not find the ModFramework plugin folder."
+msgstr "找不到 ModFramework 插件目录。"
+
+msgctxt "ModFrameworkEditor,Mod"
+msgid "Mod"
+msgstr "Mod"
+
+msgctxt "ModFrameworkEditor,OpenLog"
+msgid "Open Build Log"
+msgstr "打开构建日志"
+
+msgctxt "ModFrameworkEditor,OpenSDK"
+msgid "Open Output Folder"
+msgstr "打开输出目录"
+
+msgctxt "ModFrameworkEditor,ResponseFailed"
+msgid "Could not update build task {0}."
+msgstr "无法更新构建任务 {0}。"
+
+msgctxt "ModFrameworkEditor,Restart"
+msgid "The host editor needs to restart."
+msgstr "需要重新启动当前宿主 Editor。"
+
+msgctxt "ModFrameworkEditor,SDK"
+msgid "1. SDK Generation"
+msgstr "1. SDK 生成"
+
+msgctxt "ModFrameworkEditor,SDKDescription"
+msgid "Configure the identity and target platforms of the SDK for Mod authors."
+msgstr "配置提供给 Mod 作者的 SDK 标识和目标平台。"
+
+msgctxt "ModFrameworkEditor,Settings"
+msgid "Mod Settings"
+msgstr "Mod 设置"
+
+msgctxt "ModFrameworkEditor,SettingsTip"
+msgid "Open Mod Framework → SDK Generation in Project Settings."
+msgstr "打开项目设置中的 Mod Framework → SDK 生成。"
+
+msgctxt "ModFrameworkEditor,StageAwaitingConfirmation"
+msgid "Waiting for confirmation"
+msgstr "等待确认"
+
+msgctxt "ModFrameworkEditor,StageBuildingSDK"
+msgid "Building the SDK"
+msgstr "正在构建 SDK"
+
+msgctxt "ModFrameworkEditor,StageCheckingHost"
+msgid "Checking the host project"
+msgstr "正在检查宿主工程"
+
+msgctxt "ModFrameworkEditor,StageCheckingLoadedModules"
+msgid "Checking loaded modules"
+msgstr "正在检查已加载的模块"
+
+msgctxt "ModFrameworkEditor,StageExtractingMetadata"
+msgid "Extracting metadata"
+msgstr "正在提取元数据"
+
+msgctxt "ModFrameworkEditor,StageGeneratingContract"
+msgid "Generating the SDK contract"
+msgstr "正在生成 SDK 合约"
+
+msgctxt "ModFrameworkEditor,StagePending"
+msgid "Waiting to start"
+msgstr "等待开始"
+
+msgctxt "ModFrameworkEditor,StagePreparingMetadata"
+msgid "Preparing metadata"
+msgstr "正在准备元数据"
+
+msgctxt "ModFrameworkEditor,StageRestartingEditor"
+msgid "Restarting the editor"
+msgstr "正在重启编辑器"
+
+msgctxt "ModFrameworkEditor,StageUpdatingHost"
+msgid "Updating the host project"
+msgstr "正在更新宿主工程"
+
+msgctxt "ModFrameworkEditor,StageWaitingForEditorExit"
+msgid "Waiting for the editor to close"
+msgstr "等待编辑器关闭"
+
+msgctxt "ModFrameworkEditor,StageWaitingForEditorReady"
+msgid "Waiting for the editor to start"
+msgstr "等待编辑器启动"
+
+msgctxt "ModFrameworkEditor,Started"
+msgid "Building Mod development SDK"
+msgstr "正在构建 Mod 开发 SDK"
+
+msgctxt "ModFrameworkEditor,Succeeded"
+msgid "The Mod development SDK was built and verified."
+msgstr "Mod 开发 SDK 已构建并验证。"
+
+msgctxt "ModFrameworkEditor,ToolbarTip"
+msgid "Mod tools and project settings"
+msgstr "Mod 工具和项目设置"
+
+msgctxt "ModFrameworkEditor,Update"
+msgid "The host editor must close for an incremental update in place."
+msgstr "需要关闭当前宿主 Editor 并原地增量更新一次。"
+
+msgctxt "ModFrameworkEditorBuild,CmdPath"
+msgid "Build paths cannot contain a percent sign during automatic Windows tool setup."
+msgstr "自动准备 Windows 工具时，构建路径不能包含百分号。"
+
+msgctxt "ModFrameworkEditorBuild,InvalidPath"
+msgid "Build paths cannot contain double quotes or line breaks.\n{0}"
+msgstr "构建路径不能包含双引号或换行符。\n{0}"
+
+msgctxt "ModFrameworkEditorBuild,MissingProject"
+msgid "Open the UE project you want to build the Mod development SDK for."
+msgstr "请先打开需要构建 Mod 开发 SDK 的 UE 工程。"
+
+msgctxt "ModFrameworkEditorBuild,MissingTools"
+msgid "Could not find the ModFramework tools or setup script.\n{0}"
+msgstr "找不到 ModFramework 工具和工具准备脚本。\n{0}"
+
+msgctxt "ModProjectSettings,InvalidName"
+msgid "SDK plugin names and namespaces must start with a letter and contain at most 80 ASCII letters, digits or underscores. ModDevelopmentSDKEditor is reserved."
+msgstr "SDK 插件名和命名空间须以英文字母开头，仅含字母、数字和下划线，最多 80 个字符。插件名不能使用 ModDevelopmentSDKEditor。"
+
+msgctxt "ModProjectSettings,InvalidVersion"
+msgid "Enter three version numbers separated by dots, such as 1.0.0, or leave the version empty to use the default."
+msgstr "SDK 版本请填写三段数字，例如 1.0.0，或留空使用默认值。"
+
+msgctxt "ModSettingsPage,ReadFailed"
+msgid "Could not read Config/DefaultGameMod.ini. Mod settings were not saved."
+msgstr "无法读取 Config/DefaultGameMod.ini，未保存 Mod 设置。"
+
+msgctxt "ModSettingsPage,WriteFailed"
+msgid "Could not save Config/DefaultGameMod.ini. Make sure the file is writable."
+msgstr "无法保存 Config/DefaultGameMod.ini，请确认文件可写。"
+
+msgctxt "UObjectCategory,Mod API"
+msgid "Mod API"
+msgstr "Mod API"
+
+msgctxt "UObjectCategory,Mod Events"
+msgid "Mod Events"
+msgstr "Mod 事件"
+
+msgctxt "UObjectCategory,Mod Export"
+msgid "Mod Export"
+msgstr "Mod 导出"
+
+msgctxt "UObjectCategory,Mod Folder Monitoring"
+msgid "Mod Folder Monitoring"
+msgstr "目录监听"
+
+msgctxt "UObjectCategory,Mod Hooks"
+msgid "Mod Hooks"
+msgstr "Mod Hook"
+
+msgctxt "UObjectCategory,Mod Loading Policy"
+msgid "Mod Loading Policy"
+msgstr "加载策略"
+
+msgctxt "UObjectCategory,Mod SDK Generation"
+msgid "Mod SDK Generation"
+msgstr "Mod SDK 生成"
+
+msgctxt "UObjectCategory,Mod SDK Identity"
+msgid "Mod SDK Identity"
+msgstr "SDK 基本信息"
+
+msgctxt "UObjectCategory,Mod Startup"
+msgid "Mod Startup"
+msgstr "启动行为"
+
+msgctxt "UObjectCategory,Mod Target Platforms"
+msgid "Mod Target Platforms"
+msgstr "目标平台"

@@ -61,7 +61,10 @@ FText GetEntryTooltip(const UModBlueprintExportEntry* Entry)
 	const UModBlueprintHookExport* Hook = Cast<UModBlueprintHookExport>(Entry);
 	if ((API && !Entry->OwnsGraph(API->ImplementationGraph)) || (Hook && !Entry->OwnsGraph(Hook->OriginalGraph)))
 	{
-		Tooltip = FText::Format(LOCTEXT("MissingGraphTooltip", "{0}\n实现图缺失或归属已失效，无法打开。"), Tooltip);
+		Tooltip =
+		    FText::Format(LOCTEXT("MissingGraphTooltip",
+		                          "{0}\nThe implementation graph is missing or no longer belongs to this declaration."),
+		                  Tooltip);
 	}
 	return Tooltip;
 }
@@ -197,7 +200,7 @@ void SModBlueprintExportPanel::Construct(const FArguments& InArgs, TWeakPtr<FBlu
 		{
 			return;
 		}
-		const FScopedTransaction Transaction(LOCTEXT("EditExportIdentity", "编辑蓝图发行身份"));
+		const FScopedTransaction Transaction(LOCTEXT("EditExportIdentity", "Edit Blueprint export identity"));
 		Blueprint->Modify();
 		UModBlueprintExports* Exports = UModBlueprintExports::FindOrAdd(Blueprint);
 		Exports->Modify();
@@ -220,20 +223,20 @@ void SModBlueprintExportPanel::Construct(const FArguments& InArgs, TWeakPtr<FBlu
 	               SHorizontalBox::Slot()
 	                   .AutoWidth()
 	                   .VAlign(VAlign_Center)
-	                   .Padding(0.0f, 0.0f, 4.0f,
-	                            0.0f)[SNew(SPositiveActionButton)
-	                                      .Icon(FAppStyle::GetBrush("Icons.Plus"))
-	                                      .Text(NSLOCTEXT("MyBlueprint", "AddNewLabel", "Add"))
-	                                      .ToolTipText(LOCTEXT("AddExportTooltip", "添加 API、Event 或 Hook 声明"))
-	                                      .IsEnabled(this, &SModBlueprintExportPanel::CanEdit)
-	                                      .OnGetMenuContent(this, &SModBlueprintExportPanel::CreateAddMenu)] +
+	                   .Padding(0.0f, 0.0f, 4.0f, 0.0f)
+	                       [SNew(SPositiveActionButton)
+	                            .Icon(FAppStyle::GetBrush("Icons.Plus"))
+	                            .Text(LOCTEXT("AddNewLabel", "Add"))
+	                            .ToolTipText(LOCTEXT("AddExportTooltip", "Add an API, event or hook declaration"))
+	                            .IsEnabled(this, &SModBlueprintExportPanel::CanEdit)
+	                            .OnGetMenuContent(this, &SModBlueprintExportPanel::CreateAddMenu)] +
 	               SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)[FilterBox.ToSharedRef()] +
 	               SHorizontalBox::Slot().AutoWidth().Padding(2.0f, 0.0f, 0.0f, 0.0f)
 	                   [SNew(SComboButton)
 	                        .ContentPadding(0.0f)
 	                        .ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 	                        .HasDownArrow(false)
-	                        .ToolTipText(LOCTEXT("ViewOptionsTooltip", "视图选项"))
+	                        .ToolTipText(LOCTEXT("ViewOptionsTooltip", "View options"))
 	                        .OnGetMenuContent(this, &SModBlueprintExportPanel::CreateViewOptionsMenu)
 	                        .ButtonContent()[SNew(SImage)
 	                                             .ColorAndOpacity(FSlateColor::UseForeground())
@@ -241,18 +244,20 @@ void SModBlueprintExportPanel::Construct(const FArguments& InArgs, TWeakPtr<FBlu
 	     SVerticalBox::Slot().AutoHeight()
 	         [SNew(SExpandableArea)
 	              .InitiallyCollapsed(true)
-	              .HeaderContent()[SNew(STextBlock).Text(LOCTEXT("ExportIdentity", "发行身份"))]
+	              .HeaderContent()[SNew(STextBlock).Text(LOCTEXT("ExportIdentity", "Export Identity"))]
 	              .BodyContent()
 	                  [SNew(SVerticalBox) +
 	                   SVerticalBox::Slot().AutoHeight()
 	                       [SNew(SEditableTextBox)
-	                            .HintText(LOCTEXT("StableTypeId", "已发布的类型 ID（留空自动生成）"))
+	                            .HintText(LOCTEXT("StableTypeId",
+	                                              "Published type ID (leave empty to generate automatically)"))
 	                            .Text_Lambda([GetIdentity] { return GetIdentity(false); })
 	                            .OnTextCommitted_Lambda([CommitIdentity](const FText& Text, ETextCommit::Type Commit)
 	                                                    { CommitIdentity(Text, Commit, false); })] +
 	                   SVerticalBox::Slot().AutoHeight()
 	                       [SNew(SEditableTextBox)
-	                            .HintText(LOCTEXT("ExplicitOwner", "所属 Runtime 模块（留空自动推导）"))
+	                            .HintText(LOCTEXT("ExplicitOwner",
+	                                              "Owning runtime module (leave empty to infer automatically)"))
 	                            .Text_Lambda([GetIdentity] { return GetIdentity(true); })
 	                            .OnTextCommitted_Lambda([CommitIdentity](const FText& Text, ETextCommit::Type Commit)
 	                                                    { CommitIdentity(Text, Commit, true); })]]] +
@@ -374,8 +379,9 @@ bool SModBlueprintExportPanel::CanOpenSelectedGraph() const
 
 FText SModBlueprintExportPanel::GetCreateTooltip(const EExportKind Kind, const FText Title) const
 {
-	return CanCreate(Kind) ? FText::Format(LOCTEXT("AddEntryTooltip", "新建 {0} 导出"), Title)
-	                       : LOCTEXT("UnsupportedBlueprintType", "当前蓝图类型或编辑状态不能创建此类导出声明");
+	return CanCreate(Kind) ? FText::Format(LOCTEXT("AddEntryTooltip", "Create a new {0} export"), Title)
+	                       : LOCTEXT("UnsupportedBlueprintType",
+	                                 "The Blueprint type or editing state prevents creating this kind of export.");
 }
 
 FReply SModBlueprintExportPanel::AddEntry(const EExportKind Kind)
@@ -385,10 +391,14 @@ FReply SModBlueprintExportPanel::AddEntry(const EExportKind Kind)
 		return FReply::Handled();
 	}
 	FSlateApplication::Get().DismissAllMenus();
+	// This becomes an exported identifier if the author accepts the suggestion unchanged.
+	const FText DefaultName = FText::AsCultureInvariant(Kind == EExportKind::API     ? TEXT("API")
+	                                                    : Kind == EExportKind::Event ? TEXT("Event")
+	                                                                                 : TEXT("Hook"));
 	const TSharedRef<STextEntryPopup> Popup =
 	    SNew(STextEntryPopup)
-	        .Label(FText::Format(LOCTEXT("NewEntryName", "{0} 名称"), GetSectionTitle(static_cast<int32>(Kind))))
-	        .DefaultText(GetSectionTitle(static_cast<int32>(Kind)))
+	        .Label(FText::Format(LOCTEXT("NewEntryName", "{0} Name"), GetSectionTitle(static_cast<int32>(Kind))))
+	        .DefaultText(DefaultName)
 	        .SelectAllTextWhenFocused(true)
 	        .ClearKeyboardFocusOnCommit(false)
 	        .OnVerifyTextChanged(this, &SModBlueprintExportPanel::VerifyNewEntryName, Kind)
@@ -750,7 +760,7 @@ TSharedRef<SWidget> SModBlueprintExportPanel::CreateAddMenu()
 
 void SModBlueprintExportPanel::BuildAddMenu(FMenuBuilder& Menu)
 {
-	Menu.BeginSection(TEXT("AddExport"), LOCTEXT("AddExportMenu", "添加导出"));
+	Menu.BeginSection(TEXT("AddExport"), LOCTEXT("AddExportMenu", "Add Export"));
 	for (const EExportKind Kind : {EExportKind::API, EExportKind::Event, EExportKind::Hook})
 	{
 		const FText Title = GetSectionTitle(static_cast<int32>(Kind));
@@ -767,18 +777,18 @@ void SModBlueprintExportPanel::BuildAddMenu(FMenuBuilder& Menu)
 TSharedRef<SWidget> SModBlueprintExportPanel::CreateViewOptionsMenu()
 {
 	FMenuBuilder Menu(true, CommandList);
-	Menu.AddMenuEntry(LOCTEXT("ShowEmptySections", "显示空分类"),
-	                  LOCTEXT("ShowEmptySectionsTooltip", "显示没有导出声明的分类"), FSlateIcon(),
+	Menu.AddMenuEntry(LOCTEXT("ShowEmptySections", "Show Empty Categories"),
+	                  LOCTEXT("ShowEmptySectionsTooltip", "Show categories without export declarations"), FSlateIcon(),
 	                  FUIAction(FExecuteAction::CreateSP(this, &SModBlueprintExportPanel::ToggleEmptySections),
 	                            FCanExecuteAction(),
 	                            FIsActionChecked::CreateSP(this, &SModBlueprintExportPanel::IsShowingEmptySections)),
 	                  NAME_None, EUserInterfaceActionType::ToggleButton);
 	Menu.AddMenuSeparator();
 	Menu.AddMenuEntry(
-	    LOCTEXT("ExpandAll", "展开所有分类"), FText::GetEmpty(), FSlateIcon(),
+	    LOCTEXT("ExpandAll", "Expand All Categories"), FText::GetEmpty(), FSlateIcon(),
 	    FUIAction(FExecuteAction::CreateSP(this, &SModBlueprintExportPanel::SetAllSectionsExpanded, true)));
 	Menu.AddMenuEntry(
-	    LOCTEXT("CollapseAll", "折叠所有分类"), FText::GetEmpty(), FSlateIcon(),
+	    LOCTEXT("CollapseAll", "Collapse All Categories"), FText::GetEmpty(), FSlateIcon(),
 	    FUIAction(FExecuteAction::CreateSP(this, &SModBlueprintExportPanel::SetAllSectionsExpanded, false)));
 	return Menu.MakeWidget();
 }
@@ -802,7 +812,8 @@ TSharedPtr<SWidget> SModBlueprintExportPanel::OnContextMenuOpening()
 		if (CanOpenSelectedGraph())
 		{
 			Menu.AddMenuEntry(
-			    LOCTEXT("OpenGraph", "打开图"), LOCTEXT("OpenGraphTooltip", "打开这条声明的实现图"), FSlateIcon(),
+			    LOCTEXT("OpenGraph", "Open Graph"),
+			    LOCTEXT("OpenGraphTooltip", "Open the implementation graph for this declaration"), FSlateIcon(),
 			    FUIAction(FExecuteAction::CreateSP(this, &SModBlueprintExportPanel::OpenSelectedEntryGraph)));
 			Menu.AddMenuSeparator();
 		}
