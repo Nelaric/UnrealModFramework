@@ -107,19 +107,19 @@ class UModBlueprintAPIExport final : public UModBlueprintExportEntry
 
 public:
 	/// Records the public name selected for the mod blueprint API export.
-	UPROPERTY(EditAnywhere, Category = "API")
+	UPROPERTY(EditAnywhere, Category = "Mod API")
 	FString PublicName;
 
 	/// Records the scope selected for the mod blueprint API export.
-	UPROPERTY(EditAnywhere, Category = "API", meta = (GetOptions = "GetScopes"))
+	UPROPERTY(EditAnywhere, Category = "Mod API", meta = (GetOptions = "GetScopes"))
 	FString Scope;
 
 	/// Records the thread selected for the mod blueprint API export.
-	UPROPERTY(EditAnywhere, Category = "API", meta = (GetOptions = "GetThreads"))
+	UPROPERTY(EditAnywhere, Category = "Mod API", meta = (GetOptions = "GetThreads"))
 	FString Thread;
 
 	/// Collection of permissions tracked by the mod blueprint API export.
-	UPROPERTY(EditAnywhere, Category = "API", meta = (GetOptions = "GetPermissions"))
+	UPROPERTY(EditAnywhere, Category = "Mod API", meta = (GetOptions = "GetPermissions"))
 	TArray<FString> Permissions;
 
 	/// Records the implementation graph selected for the mod blueprint API export.
@@ -172,51 +172,51 @@ class UModBlueprintEventExport final : public UModBlueprintExportEntry
 
 public:
 	/// Records the payload type selected for the mod blueprint event export.
-	UPROPERTY(EditAnywhere, Category = "Event")
+	UPROPERTY(EditAnywhere, Category = "Mod Events")
 	TObjectPtr<UScriptStruct> PayloadType;
 
 	/// Records the object type selected for the mod blueprint event export.
-	UPROPERTY(EditAnywhere, Category = "Event")
+	UPROPERTY(EditAnywhere, Category = "Mod Events")
 	TSubclassOf<UObject> ObjectType;
 
 	/// Identifier used by the mod blueprint event export to match the object view.
-	UPROPERTY(EditAnywhere, Category = "Event", meta = (EditCondition = "ObjectType != nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Mod Events", meta = (EditCondition = "ObjectType != nullptr"))
 	FName ObjectViewId;
 
 	/// Records the source scope selected for the mod blueprint event export.
-	UPROPERTY(EditAnywhere, Category = "Event", meta = (GetOptions = "GetSourceScopes"))
+	UPROPERTY(EditAnywhere, Category = "Mod Events", meta = (GetOptions = "GetSourceScopes"))
 	FString SourceScope;
 
 	/// Records the publish rule selected for the mod blueprint event export.
-	UPROPERTY(EditAnywhere, Category = "Event", meta = (GetOptions = "GetPublishRules"))
+	UPROPERTY(EditAnywhere, Category = "Mod Events", meta = (GetOptions = "GetPublishRules"))
 	FString PublishRule;
 
 	/** @brief Flag consulted when handling immediate unsubscribe in the mod
 	 * blueprint event export.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Event")
+	UPROPERTY(EditAnywhere, Category = "Mod Events")
 	bool bImmediateUnsubscribe = false;
 
 	/** @brief Flag consulted when handling scalar payload in the mod blueprint
 	 * event export.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Event")
+	UPROPERTY(EditAnywhere, Category = "Mod Events")
 	bool bScalarPayload = false;
 
 	/// Records the scalar selected for the mod blueprint event export.
-	UPROPERTY(EditAnywhere, Category = "Event", meta = (EditCondition = "bScalarPayload"))
+	UPROPERTY(EditAnywhere, Category = "Mod Events", meta = (EditCondition = "bScalarPayload"))
 	EModBlueprintExtensionScalar Scalar = EModBlueprintExtensionScalar::Float;
 
 	/** @brief Records the subscribe permission selected for the mod blueprint
 	 * event export.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Event")
+	UPROPERTY(EditAnywhere, Category = "Mod Events")
 	FName SubscribePermission;
 
 	/** @brief Flag consulted when handling authority only in the mod blueprint
 	 * event export.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Event")
+	UPROPERTY(EditAnywhere, Category = "Mod Events")
 	bool bAuthorityOnly = true;
 
 	/** @brief Returns the source scopes associated with the mod blueprint event
@@ -265,37 +265,37 @@ class UModBlueprintHookExport final : public UModBlueprintExportEntry
 
 public:
 	/// Records the context type selected for the mod blueprint hook export.
-	UPROPERTY(EditAnywhere, Category = "Hook")
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks")
 	TObjectPtr<UScriptStruct> ContextType;
 
 	/// Records the object type selected for the mod blueprint hook export.
-	UPROPERTY(EditAnywhere, Category = "Hook")
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks")
 	TSubclassOf<UObject> ObjectType;
 
 	/// Identifier used by the mod blueprint hook export to match the object view.
-	UPROPERTY(EditAnywhere, Category = "Hook", meta = (EditCondition = "ObjectType != nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks", meta = (EditCondition = "ObjectType != nullptr"))
 	FName ObjectViewId;
 
 	/// Records the scalar selected for the mod blueprint hook export.
-	UPROPERTY(EditAnywhere, Category = "Hook")
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks")
 	EModBlueprintExtensionScalar Scalar = EModBlueprintExtensionScalar::Float;
 
 	/// Collection of allowed stages tracked by the mod blueprint hook export.
-	UPROPERTY(EditAnywhere, Category = "Hook")
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks")
 	TArray<EModBlueprintHookStage> AllowedStages;
 
 	/// Collection of allowed operations tracked by the mod blueprint hook export.
-	UPROPERTY(EditAnywhere, Category = "Hook")
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks")
 	TArray<EModBlueprintHookOperation> AllowedOperations;
 
 	/// Records the permission selected for the mod blueprint hook export.
-	UPROPERTY(EditAnywhere, Category = "Hook")
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks")
 	FName Permission;
 
 	/** @brief Flag consulted when handling authority only in the mod blueprint
 	 * hook export.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Hook")
+	UPROPERTY(EditAnywhere, Category = "Mod Hooks")
 	bool bAuthorityOnly = true;
 
 	/// Records the original graph selected for the mod blueprint hook export.

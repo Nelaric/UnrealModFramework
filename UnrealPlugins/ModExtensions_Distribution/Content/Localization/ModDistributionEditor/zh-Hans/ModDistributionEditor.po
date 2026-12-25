@@ -1,0 +1,173 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModDistributionEditor
+msgid ""
+msgstr ""
+"Project-Id-Version: ModDistributionEditor\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "ModDistributionEditor,Adapter"
+msgid "Platform Settings"
+msgstr "平台专属设置"
+
+msgctxt "ModDistributionEditor,Connection"
+msgid "Connection and Authentication"
+msgstr "连接与认证"
+
+msgctxt "ModDistributionEditor,Identity"
+msgid "Basic Information"
+msgstr "基本信息"
+
+msgctxt "ModDistributionEditor,Installation"
+msgid "5. Acquisition and Installation"
+msgstr "5. 获取与安装"
+
+msgctxt "ModDistributionEditor,InstallationDescription"
+msgid "Choose where to get Mods and how to install them after download."
+msgstr "选择 Mod 获取渠道和下载后的安装方式。"
+
+msgctxt "ModDistributionEditor,Multiplayer"
+msgid "8. Multiplayer Synchronization"
+msgstr "8. 联机同步"
+
+msgctxt "ModDistributionEditor,MultiplayerDescription"
+msgid "Configure multiplayer synchronization, server requirements and allowed providers."
+msgstr "配置联机同步、服务器要求和允许的分发平台。"
+
+msgctxt "ModDistributionEditor,Platforms"
+msgid "4. Distribution Platforms"
+msgstr "4. 分发平台"
+
+msgctxt "ModDistributionEditor,PlatformsDescription"
+msgid "Configure provider instances, cross-platform searches and subscriptions."
+msgstr "配置平台实例、跨平台搜索和订阅。"
+
+msgctxt "ModDistributionEditor,Profiles"
+msgid "7. Profiles and Mod Packs"
+msgstr "7. 配置方案与整合包"
+
+msgctxt "ModDistributionEditor,ProfilesDescription"
+msgid "Choose which profile and Mod pack features are available to players."
+msgstr "选择玩家可使用的 Mod 配置方案和整合包功能。"
+
+msgctxt "ModDistributionEditor,Updates"
+msgid "6. Updates and Versions"
+msgstr "6. 更新与版本"
+
+msgctxt "ModDistributionEditor,UpdatesDescription"
+msgid "Configure update checks, automatic updates and installed versions."
+msgstr "配置更新检查、自动更新和已安装版本的管理。"
+
+msgctxt "ModDistributionProjectSettings,DuplicateProvider"
+msgid "Provider names must be unique and cannot be None."
+msgstr "分发平台名称须唯一，且不能为 None。"
+
+msgctxt "ModDistributionProjectSettings,InvalidProvider"
+msgid "The provider name is too long or contains leading or trailing spaces, brackets or line breaks."
+msgstr "分发平台名称过长或含首尾空格、方括号、换行符。"
+
+msgctxt "UObjectCategory,Mod Distribution"
+msgid "Mod Distribution"
+msgstr "Mod 分发"
+
+msgctxt "UObjectCategory,Mod Distribution Restrictions"
+msgid "Mod Distribution Restrictions"
+msgstr "分发限制"
+
+msgctxt "UObjectCategory,Mod Installation Policy"
+msgid "Mod Installation Policy"
+msgstr "安装策略"
+
+msgctxt "UObjectCategory,Mod Multiplayer"
+msgid "Mod Multiplayer"
+msgstr "Mod 联机"
+
+msgctxt "UObjectCategory,Mod Packs"
+msgid "Mod Packs"
+msgstr "整合包"
+
+msgctxt "UObjectCategory,Mod Profiles"
+msgid "Mod Profiles"
+msgstr "配置方案"
+
+msgctxt "UObjectCategory,Mod Provider"
+msgid "Mod Provider"
+msgstr "Mod 分发平台"
+
+msgctxt "UObjectCategory,Mod Provider Setup"
+msgid "Mod Provider Setup"
+msgstr "平台配置"
+
+msgctxt "UObjectCategory,Mod Search"
+msgid "Mod Search"
+msgstr "搜索"
+
+msgctxt "UObjectCategory,Mod Server Settings"
+msgid "Mod Server Settings"
+msgstr "服务器配置"
+
+msgctxt "UObjectCategory,Mod Sources"
+msgid "Mod Sources"
+msgstr "获取渠道"
+
+msgctxt "UObjectCategory,Mod Subscriptions"
+msgid "Mod Subscriptions"
+msgstr "订阅"
+
+msgctxt "UObjectCategory,Mod Update Policy"
+msgid "Mod Update Policy"
+msgstr "更新策略"
+
+msgctxt "UObjectCategory,Mod Version Management"
+msgid "Mod Version Management"
+msgstr "版本管理"
+
+msgctxt "UObjectCategory,Mods"
+msgid "Mods"
+msgstr "Mod"
+
+msgctxt "UObjectCategory,Mods|Multiplayer"
+msgid "Mods|Multiplayer"
+msgstr "Mod|联机"
+
+msgctxt "UObjectCategory,Mods|Packs"
+msgid "Mods|Packs"
+msgstr "Mod|整合包"
+
+msgctxt "UObjectCategory,Mods|Profiles"
+msgid "Mods|Profiles"
+msgstr "Mod|配置方案"
+
+msgctxt "UObjectCategory,Mods|Recovery"
+msgid "Mods|Recovery"
+msgstr "Mod|恢复"
+
+msgctxt "UObjectCategory,Mods|Versions"
+msgid "Mods|Versions"
+msgstr "Mod|版本"
+
+msgctxt "UObjectCategory,Mod|Distribution"
+msgid "Mod|Distribution"
+msgstr "Mod|分发"
+
+msgctxt "UObjectCategory,Mod|Management"
+msgid "Mod|Management"
+msgstr "Mod|管理"
+
+msgctxt "UObjectCategory,Mod|Publishing"
+msgid "Mod|Publishing"
+msgstr "Mod|发布"
+
+msgctxt "UObjectCategory,Mod|SDK"
+msgid "Mod|SDK"
+msgstr "Mod|SDK"
+
+msgctxt "UObjectCategory,Mod|Subscriptions"
+msgid "Mod|Subscriptions"
+msgstr "Mod|订阅"
+
+msgctxt "UObjectCategory,Mod|Updates"
+msgid "Mod|Updates"
+msgstr "Mod|更新"

@@ -48,6 +48,26 @@ namespace Mod::FrameworkEditor
 {
 namespace
 {
+FText BuildStageLabel(const FString& Stage)
+{
+	static const TMap<FString, FText> Labels{
+	    {TEXT("Pending"), LOCTEXT("StagePending", "Waiting to start")},
+	    {TEXT("CheckingHost"), LOCTEXT("StageCheckingHost", "Checking the host project")},
+	    {TEXT("CheckingLoadedModules"), LOCTEXT("StageCheckingLoadedModules", "Checking loaded modules")},
+	    {TEXT("AwaitingConfirmation"), LOCTEXT("StageAwaitingConfirmation", "Waiting for confirmation")},
+	    {TEXT("WaitingForEditorExit"), LOCTEXT("StageWaitingForEditorExit", "Waiting for the editor to close")},
+	    {TEXT("UpdatingHost"), LOCTEXT("StageUpdatingHost", "Updating the host project")},
+	    {TEXT("RestartingEditor"), LOCTEXT("StageRestartingEditor", "Restarting the editor")},
+	    {TEXT("WaitingForEditorReady"), LOCTEXT("StageWaitingForEditorReady", "Waiting for the editor to start")},
+	    {TEXT("PreparingMetadata"), LOCTEXT("StagePreparingMetadata", "Preparing metadata")},
+	    {TEXT("ExtractingMetadata"), LOCTEXT("StageExtractingMetadata", "Extracting metadata")},
+	    {TEXT("GeneratingContract"), LOCTEXT("StageGeneratingContract", "Generating the SDK contract")},
+	    {TEXT("BuildingSDK"), LOCTEXT("StageBuildingSDK", "Building the SDK")},
+	};
+	const FText* Label = Labels.Find(Stage);
+	return Label ? *Label : FText::AsCultureInvariant(Stage);
+}
+
 FString Absolute(const FString& Path)
 {
 	FString Result = FPaths::ConvertRelativePathToFull(Path);
@@ -141,13 +161,13 @@ void Notify(const FText& Message, SNotificationItem::ECompletionState State, con
 	Info.ExpireDuration = 15.0f;
 	if (!Log.IsEmpty())
 	{
-		Info.HyperlinkText = LOCTEXT("OpenLog", "打开构建日志");
+		Info.HyperlinkText = LOCTEXT("OpenLog", "Open Build Log");
 		Info.Hyperlink = FSimpleDelegate::CreateStatic(&OpenBuildLog);
 	}
 	if (!Bundle.IsEmpty())
 	{
 		Info.ButtonDetails.Emplace(
-		    LOCTEXT("OpenSDK", "打开输出目录"), FText::GetEmpty(),
+		    LOCTEXT("OpenSDK", "Open Output Folder"), FText::GetEmpty(),
 		    FSimpleDelegate::CreateLambda([Bundle] { FPlatformProcess::ExploreFolder(*Bundle); }), State);
 	}
 	if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
@@ -220,18 +240,23 @@ private:
 		auto& Settings = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
 		Settings.GetContainer(TEXT("Project"))
 		    ->DescribeCategory(TEXT("ModFramework"), LOCTEXT("Framework", "Mod Framework"),
-		                       LOCTEXT("FrameworkDescription",
-		                               "配置 Mod 开发、加载和扩展功能。设置保存在 Config/DefaultGameMod.ini。"));
+		                       LOCTEXT("FrameworkDescription", "Configure Mod development, loading and extensions. "
+		                                                       "Settings are saved in Config/DefaultGameMod.ini."));
 
 		// UE sorts sections by localized title. Number the regular pages and leave the experimental page last.
-		ProjectPages.Add(*NewObject<UModSDKProjectSettings>(), LOCTEXT("SDK", "1. SDK 生成"),
-		                 LOCTEXT("SDKDescription", "配置提供给 Mod 作者的 SDK 标识和目标平台。"));
-		ProjectPages.Add(*NewObject<UModExportProjectSettings>(), LOCTEXT("Exports", "2. API 与事件导出"),
-		                 LOCTEXT("ExportsDescription", "设置可用于 API 和事件声明的作用域、线程、权限与发布规则。"));
-		ProjectPages.Add(*NewObject<UModLoaderProjectSettings>(), LOCTEXT("Loading", "3. 启动与加载"),
-		                 LOCTEXT("LoadingDescription", "配置游戏启动时如何发现、启用和加载 Mod。"));
-		ProjectPages.Add(*NewObject<UModExperimentalProjectSettings>(), LOCTEXT("Experimental", "实验性"),
-		                 LOCTEXT("ExperimentalDescription", "实验性功能可能发生变化，兼容性和稳定性尚未得到保证。"));
+		ProjectPages.Add(
+		    *NewObject<UModSDKProjectSettings>(), LOCTEXT("SDK", "1. SDK Generation"),
+		    LOCTEXT("SDKDescription", "Configure the identity and target platforms of the SDK for Mod authors."));
+		ProjectPages.Add(
+		    *NewObject<UModExportProjectSettings>(), LOCTEXT("Exports", "2. API and Event Exports"),
+		    LOCTEXT("ExportsDescription",
+		            "Set available scopes, threads, permissions and publishing rules for APIs and events."));
+		ProjectPages.Add(
+		    *NewObject<UModLoaderProjectSettings>(), LOCTEXT("Loading", "3. Startup and Loading"),
+		    LOCTEXT("LoadingDescription", "Configure how the game discovers, enables and loads Mods at startup."));
+		ProjectPages.Add(*NewObject<UModExperimentalProjectSettings>(), LOCTEXT("Experimental", "Experimental"),
+		                 LOCTEXT("ExperimentalDescription",
+		                         "Experimental features may change. Compatibility and stability are not guaranteed."));
 	}
 
 	void RegisterMenus()
@@ -240,20 +265,21 @@ private:
 		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("ModFramework"));
 		if (!Plugin)
 		{
-			ReportError(LOCTEXT("MissingPlugin", "找不到 ModFramework 插件目录。"));
+			ReportError(LOCTEXT("MissingPlugin", "Could not find the ModFramework plugin folder."));
 			return;
 		}
 
 		FToolMenuSection& Section =
 		    Mod::Editor::RegisterModToolbarMenu(TEXT("ModFramework"), Plugin->GetBaseDir(), LOCTEXT("Mod", "Mod"),
-		                                        LOCTEXT("ToolbarTip", "Mod 工具和项目设置"));
-		Section.AddMenuEntry(TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "生成 Mod SDK"),
-		                     LOCTEXT("GenerateTip", "从当前游戏工程生成可直接复制给 Mod 作者的 SDK。"),
-		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Package")),
-		                     FUIAction(FExecuteAction::CreateRaw(this, &FModFrameworkEditorModule::StartBuild),
-		                               FCanExecuteAction::CreateRaw(this, &FModFrameworkEditorModule::CanStartBuild)));
-		Section.AddMenuEntry(TEXT("ModProjectSettings"), LOCTEXT("Settings", "Mod 相关设置"),
-		                     LOCTEXT("SettingsTip", "打开项目设置中的 Mod Framework → SDK 生成。"),
+		                                        LOCTEXT("ToolbarTip", "Mod tools and project settings"));
+		Section.AddMenuEntry(
+		    TEXT("GenerateModDevelopmentPlugin"), LOCTEXT("Generate", "Generate Mod SDK"),
+		    LOCTEXT("GenerateTip", "Generate a Mod SDK for Mod authors from the current game project."),
+		    FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Package")),
+		    FUIAction(FExecuteAction::CreateRaw(this, &FModFrameworkEditorModule::StartBuild),
+		              FCanExecuteAction::CreateRaw(this, &FModFrameworkEditorModule::CanStartBuild)));
+		Section.AddMenuEntry(TEXT("ModProjectSettings"), LOCTEXT("Settings", "Mod Settings"),
+		                     LOCTEXT("SettingsTip", "Open Mod Framework → SDK Generation in Project Settings."),
 		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Settings")),
 		                     FExecuteAction::CreateLambda(
 		                         []
@@ -262,8 +288,8 @@ private:
 			                             .ShowViewer(TEXT("Project"), TEXT("ModFramework"),
 			                                         UModSDKProjectSettings::StaticClass()->GetFName());
 		                         }));
-		Section.AddMenuEntry(TEXT("ModFeedback"), LOCTEXT("Feedback", "问题反馈"),
-		                     LOCTEXT("FeedbackTip", "在浏览器中打开 UnrealModFramework 的 GitHub Issues 页面。"),
+		Section.AddMenuEntry(TEXT("ModFeedback"), LOCTEXT("Feedback", "Feedback"),
+		                     LOCTEXT("FeedbackTip", "Open UnrealModFramework issues on GitHub in a browser."),
 		                     FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.OpenInBrowser")),
 		                     FExecuteAction::CreateLambda(
 		                         [] {
@@ -288,7 +314,7 @@ private:
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ModFramework"));
 		if (!Plugin)
 		{
-			ReportError(LOCTEXT("MissingPlugin", "找不到 ModFramework 插件目录。"));
+			ReportError(LOCTEXT("MissingPlugin", "Could not find the ModFramework plugin folder."));
 			return;
 		}
 		const FString Project = Absolute(FPaths::GetProjectFilePath());
@@ -302,7 +328,7 @@ private:
 		}
 		if (!UEditorLoadingAndSavingUtils::SaveDirtyPackages(true, true))
 		{
-			ReportError(LOCTEXT("AuthorSaveFailed", "无法保存游戏工程资产，生成 Mod SDK 已停止。"));
+			ReportError(LOCTEXT("AuthorSaveFailed", "Could not save game assets. Mod SDK generation stopped."));
 			return;
 		}
 		AuthorResultFile = FPaths::GetPath(Project) / TEXT("Intermediate/ModTools/DevelopmentSDK/AuthorResult.json");
@@ -320,10 +346,10 @@ private:
 		if (!AuthorProcess->Launch())
 		{
 			AuthorProcess.Reset();
-			ReportError(LOCTEXT("AuthorLaunchFailed", "无法启动 ModTool。"));
+			ReportError(LOCTEXT("AuthorLaunchFailed", "Could not start ModTool."));
 			return;
 		}
-		FNotificationInfo Info(LOCTEXT("AuthorStarted", "正在生成 Mod SDK"));
+		FNotificationInfo Info(LOCTEXT("AuthorStarted", "Generating Mod SDK"));
 		Info.bFireAndForget = false;
 		Info.bUseThrobber = true;
 		if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
@@ -355,12 +381,13 @@ private:
 		    Result->TryGetStringField(TEXT("authorPlugin"), Bundle) &&
 		    FPaths::FileExists(Bundle / TEXT("Manifest.json")))
 		{
-			Notify(LOCTEXT("AuthorSucceeded", "Mod SDK 已生成，可以复制到 Mod 工程的 Plugins 目录。"),
+			Notify(LOCTEXT("AuthorSucceeded", "Mod SDK generated. Copy it to the Plugins folder of the Mod project."),
 			       SNotificationItem::CS_Success, AuthorResultFile, Bundle);
 		}
 		else
 		{
-			ReportError(LOCTEXT("AuthorFailed", "生成 Mod SDK 失败。请查看输出日志。"), AuthorResultFile);
+			ReportError(LOCTEXT("AuthorFailed", "Could not generate the Mod SDK. See the Output Log for details."),
+			            AuthorResultFile);
 		}
 		return false;
 	}
@@ -440,12 +467,12 @@ private:
 		{
 			return;
 		}
-		FNotificationInfo Info(LOCTEXT("Started", "正在构建 Mod 开发 SDK"));
+		FNotificationInfo Info(LOCTEXT("Started", "Building Mod development SDK"));
 		Info.bFireAndForget = false;
 		Info.bUseThrobber = true;
-		Info.HyperlinkText = LOCTEXT("LiveLog", "打开构建日志");
+		Info.HyperlinkText = LOCTEXT("LiveLog", "Open Build Log");
 		Info.Hyperlink = FSimpleDelegate::CreateStatic(&OpenBuildLog);
-		Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "取消"), FText::GetEmpty(),
+		Info.ButtonDetails.Emplace(LOCTEXT("Cancel", "Cancel"), FText::GetEmpty(),
 		                           FSimpleDelegate::CreateRaw(this, &FModFrameworkEditorModule::CancelBuild));
 		if (const auto Item = FSlateNotificationManager::Get().AddNotification(Info))
 		{
@@ -461,7 +488,8 @@ private:
 		{
 			return true;
 		}
-		ReportError(FText::Format(LOCTEXT("ResponseFailed", "无法更新构建任务 {0}。"), FText::FromString(Path)));
+		ReportError(
+		    FText::Format(LOCTEXT("ResponseFailed", "Could not update build task {0}."), FText::FromString(Path)));
 		return false;
 	}
 
@@ -571,10 +599,12 @@ private:
 		{
 			LastStage = Stage;
 			const bool bRestartOnly = Task->GetStringField(TEXT("hostState")) == TEXT("NeedsRestart");
-			const FText Action = bRestartOnly ? LOCTEXT("Restart", "需要重新启动当前宿主 Editor。")
-			                                  : LOCTEXT("Update", "需要关闭当前宿主 Editor 并原地增量更新一次。");
-			const FText Question = FText::Format(LOCTEXT("Confirm", "{0}\n{1}\n\n保存资产并继续构建 Mod 开发 SDK？"),
-			                                     Action, FText::FromString(Task->GetStringField(TEXT("reason"))));
+			const FText Action =
+			    bRestartOnly ? LOCTEXT("Restart", "The host editor needs to restart.")
+			                 : LOCTEXT("Update", "The host editor must close for an incremental update in place.");
+			const FText Question = FText::Format(
+			    LOCTEXT("Confirm", "{0}\n{1}\n\nSave assets and continue building the Mod development SDK?"), Action,
+			    FText::FromString(Task->GetStringField(TEXT("reason"))));
 			const bool bConsent = FMessageDialog::Open(EAppMsgType::YesNo, Question) == EAppReturnType::Yes;
 			if (bConsent && !SavePackages())
 			{
@@ -615,7 +645,7 @@ private:
 		}
 		if (const auto Item = Notification.Pin())
 		{
-			Item->SetSubText(FText::FromString(Stage));
+			Item->SetSubText(BuildStageLabel(Stage));
 		}
 		LastStage = Stage;
 		return true;
@@ -654,18 +684,20 @@ private:
 		if (Stage == TEXT("Completed") && Task.TryGetObjectField(TEXT("result"), Result) && Result &&
 		    (*Result)->TryGetStringField(TEXT("bundle"), Bundle) && FPaths::FileExists(Bundle / TEXT("Manifest.json")))
 		{
-			Notify(LOCTEXT("Succeeded", "Mod 开发 SDK 已构建并验证。"), SNotificationItem::CS_Success, Log, Bundle);
+			Notify(LOCTEXT("Succeeded", "The Mod development SDK was built and verified."),
+			       SNotificationItem::CS_Success, Log, Bundle);
 		}
 		else if (Stage == TEXT("Cancelled"))
 		{
-			Notify(LOCTEXT("Cancelled", "已取消 Mod 开发 SDK 构建。"), SNotificationItem::CS_None, Log);
+			Notify(LOCTEXT("Cancelled", "Mod development SDK build cancelled."), SNotificationItem::CS_None, Log);
 		}
 		else
 		{
 			FString Error;
 			Task.TryGetStringField(TEXT("error"), Error);
-			ReportError(FText::Format(LOCTEXT("Failed", "Mod 开发 SDK 构建失败。\n{0}"), FText::FromString(Error)),
-			            Log);
+			ReportError(
+			    FText::Format(LOCTEXT("Failed", "Mod development SDK build failed.\n{0}"), FText::FromString(Error)),
+			    Log);
 		}
 		return false;
 	}

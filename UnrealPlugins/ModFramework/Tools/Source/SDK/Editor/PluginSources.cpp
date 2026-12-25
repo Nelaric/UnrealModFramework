@@ -37,8 +37,8 @@ void WriteDevelopmentEditorResources(const fs::path& Source, bool bHasBehaviorCa
 		}
 		// Service graph nodes require the lifecycle's generated ModEnv module.
 		if (!bHasBehaviorCatalog &&
-		    (Relative.ends_with("/ModServiceNode.h") || Relative.ends_with("/ModServiceNode.cpp") ||
-		     Relative.ends_with("/ModServiceDetails.cpp")))
+		    (Relative.starts_with("Content/Localization/ModEnv") || Relative.ends_with("/ModServiceNode.h") ||
+		     Relative.ends_with("/ModServiceNode.cpp") || Relative.ends_with("/ModServiceDetails.cpp")))
 		{
 			continue;
 		}
@@ -170,8 +170,17 @@ void WriteAuthorSettings(const SDKRequest& Request, const fs::path& Source)
 	                                          Header);
 }
 
-void AddDevelopmentModules(Json& Descriptor, bool bPortable)
+void AddDevelopmentModules(Json& Descriptor, bool bPortable, bool bHasBehaviorCatalog)
 {
+	auto& Targets = Descriptor["LocalizationTargets"];
+	Targets.push_back({{"Name", "ModDevelopmentEditor"}, {"LoadingPolicy", "Editor"}});
+	if (bHasBehaviorCatalog)
+	{
+		Targets.push_back({{"Name", "ModEnvEditor"}, {"LoadingPolicy", "Editor"}});
+		Targets.push_back({{"Name", "ModEnvPropertyNames"}, {"LoadingPolicy", "PropertyNames"}});
+		Targets.push_back({{"Name", "ModEnvToolTips"}, {"LoadingPolicy", "ToolTips"}});
+	}
+
 	auto& Modules = Descriptor.at("Modules");
 	if (bPortable)
 	{
@@ -192,11 +201,12 @@ void PluginSources::PrepareSDKSource(const SDKRequest& Request, const fs::path& 
 	if (!bGameHost && Request.Publication != SDKPublication::Versioned)
 	{
 		const bool bPortable = !Request.HostContentArtifact.is_null();
-		WriteDevelopmentEditorResources(Source, !Request.LifecycleArtifact.is_null(), bPortable);
+		const bool bHasCatalog = !Request.LifecycleArtifact.is_null();
+		WriteDevelopmentEditorResources(Source, bHasCatalog, bPortable);
 		WriteAuthorSettings(Request, Source);
 		const auto DescriptorPath = Source / (JsonDocument::Text(Request.Document, "pluginName") + ".uplugin");
 		auto Descriptor = JsonDocument::ReadJson(DescriptorPath);
-		AddDevelopmentModules(Descriptor, bPortable);
+		AddDevelopmentModules(Descriptor, bPortable, bHasCatalog);
 		Mod::BuildTool::File::WriteFileAtomically(DescriptorPath, Descriptor.dump(2) + '\n');
 	}
 }
@@ -220,7 +230,7 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const S
 	Json Descriptor = {{"FileVersion", 3},
 	                   {"Version", 13},
 	                   {"VersionName", "1.0.0-beta.3.0"},
-	                   {"FriendlyName", "模组开发 SDK 编辑器"},
+	                   {"FriendlyName", "Mod Development SDK Editor"},
 	                   {"Description", "Independent mod development SDK editor for UnrealModFramework."},
 	                   {"Category", "Mod Framework"},
 	                   {"CanContainContent", false},
@@ -228,7 +238,7 @@ fs::path PluginSources::PrepareDevelopmentSource(const fs::path& Source, const S
 	                   {"Installed", false},
 	                   {"EnabledByDefault", false},
 	                   {"Modules", Json::array()}};
-	AddDevelopmentModules(Descriptor, bPortable);
+	AddDevelopmentModules(Descriptor, bPortable, bHasCatalog);
 	if (bHasCatalog)
 	{
 		Descriptor["Plugins"] = Json::array({{{"Name", Request->Document.at("pluginName")}, {"Enabled", true}}});

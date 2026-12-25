@@ -1,0 +1,269 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModEnvPropertyNames
+msgid ""
+msgstr ""
+"Project-Id-Version: ModEnvPropertyNames\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectDisplayNames,EModExtensionOperation"
+msgid "EMod Extension Operation"
+msgstr "Mod 扩展操作"
+
+msgctxt "UObjectDisplayNames,EModExtensionOperation.Cancel"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "UObjectDisplayNames,EModExtensionOperation.ModifyInputs"
+msgid "Modify Inputs"
+msgstr "修改输入"
+
+msgctxt "UObjectDisplayNames,EModExtensionOperation.ModifyResult"
+msgid "Modify Result"
+msgstr "修改结果"
+
+msgctxt "UObjectDisplayNames,EModExtensionOperation.Observe"
+msgid "Observe"
+msgstr "观察"
+
+msgctxt "UObjectDisplayNames,EModExtensionOperation.Replace"
+msgid "Replace"
+msgstr "替换"
+
+msgctxt "UObjectDisplayNames,EModExtensionStage"
+msgid "EMod Extension Stage"
+msgstr "Mod 扩展阶段"
+
+msgctxt "UObjectDisplayNames,EModExtensionStage.Event"
+msgid "Event"
+msgstr "事件"
+
+msgctxt "UObjectDisplayNames,EModExtensionStage.On"
+msgid "On"
+msgstr "执行中"
+
+msgctxt "UObjectDisplayNames,EModExtensionStage.Post"
+msgid "Post"
+msgstr "执行后"
+
+msgctxt "UObjectDisplayNames,EModExtensionStage.Pre"
+msgid "Pre"
+msgstr "执行前"
+
+msgctxt "UObjectDisplayNames,EModHookAction"
+msgid "EMod Hook Action"
+msgstr "Mod Hook 操作"
+
+msgctxt "UObjectDisplayNames,EModHookAction.Cancel"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "UObjectDisplayNames,EModHookAction.Continue"
+msgid "Continue"
+msgstr "继续"
+
+msgctxt "UObjectDisplayNames,EModHookAction.Replace"
+msgid "Replace"
+msgstr "替换"
+
+msgctxt "UObjectDisplayNames,ModAPIHostSubsystem"
+msgid "Mod APIHost Subsystem"
+msgstr "Mod API 宿主子系统"
+
+msgctxt "UObjectDisplayNames,ModBehavior"
+msgid "Mod Behavior"
+msgstr "Mod 行为"
+
+msgctxt "UObjectDisplayNames,ModBehavior:CallbackOrder"
+msgid "Callback Order"
+msgstr "回调顺序"
+
+msgctxt "UObjectDisplayNames,ModBehavior:UnbindEvent"
+msgid "Unbind Event"
+msgstr "解绑事件"
+
+msgctxt "UObjectDisplayNames,ModCallbackOrder"
+msgid "Mod Callback Order"
+msgstr "Mod 回调顺序"
+
+msgctxt "UObjectDisplayNames,ModCallbackOrder:After"
+msgid "After"
+msgstr "后于"
+
+msgctxt "UObjectDisplayNames,ModCallbackOrder:Before"
+msgid "Before"
+msgstr "先于"
+
+msgctxt "UObjectDisplayNames,ModCallbackOrder:Priority"
+msgid "Priority"
+msgstr "优先级"
+
+msgctxt "UObjectDisplayNames,ModExtensionLibrary"
+msgid "Mod Extension Library"
+msgstr "Mod 扩展函数库"
+
+msgctxt "UObjectDisplayNames,ModExtensionLibrary:AcquireModService"
+msgid "Acquire Mod Service"
+msgstr "获取 Mod 服务"
+
+msgctxt "UObjectDisplayNames,ModExtensionLibrary:NextModHook"
+msgid "Next Mod Hook"
+msgstr "调用下一个 Mod Hook"
+
+msgctxt "UObjectDisplayNames,ModExtensionLibrary:ProvideModService"
+msgid "Provide Mod Service"
+msgstr "提供 Mod 服务"
+
+msgctxt "UObjectDisplayNames,ModExtensionLibrary:RegisterModExtension"
+msgid "Register Mod Extension"
+msgstr "注册 Mod 扩展"
+
+msgctxt "UObjectDisplayNames,ModExtensionLibrary:UnregisterModExtension"
+msgid "Unregister Mod Extension"
+msgstr "注销 Mod 扩展"
+
+msgctxt "UObjectDisplayNames,ModExtensionLibrary:WithdrawModService"
+msgid "Withdraw Mod Service"
+msgstr "注销 Mod 服务"
+
+msgctxt "UObjectDisplayNames,ModExtensionSubsystem"
+msgid "Mod Extension Subsystem"
+msgstr "Mod 扩展子系统"
+
+msgctxt "UObjectDisplayNames,ModExtensionToken"
+msgid "Mod Extension Token"
+msgstr "Mod 扩展令牌"
+
+msgctxt "UObjectDisplayNames,ModHostExtensionLibrary"
+msgid "Mod Host Extension Library"
+msgstr "Mod 宿主扩展函数库"
+
+msgctxt "UObjectDisplayNames,ModInstance"
+msgid "Mod Instance"
+msgstr "Mod 实例"
+
+msgctxt "UObjectDisplayNames,ModInstance:ExecuteOnModBeforeUnload"
+msgid "On Mod Before Unload"
+msgstr "Mod 卸载前"
+
+msgctxt "UObjectDisplayNames,ModInstance:ExecuteOnModBind"
+msgid "On Mod Bind"
+msgstr "绑定 Mod 时"
+
+msgctxt "UObjectDisplayNames,ModInstance:ExecuteOnModLoadCompleted"
+msgid "On Mod Load Completed"
+msgstr "Mod 加载完成时"
+
+msgctxt "UObjectDisplayNames,ModInstance:ExecuteOnModRegister"
+msgid "On Mod Register"
+msgstr "注册 Mod 时"
+
+msgctxt "UObjectDisplayNames,ModInstance:ExecuteOnModWorldClosing"
+msgid "On Mod World Closing"
+msgstr "Mod 所在世界关闭时"
+
+msgctxt "UObjectDisplayNames,ModInstance:ExecuteOnModWorldReady"
+msgid "On Mod World Ready"
+msgstr "Mod 所在世界就绪时"
+
+msgctxt "UObjectDisplayNames,ModInstance:GetModGuid"
+msgid "Get Mod Guid"
+msgstr "获取 Mod GUID"
+
+msgctxt "UObjectDisplayNames,ModInstanceSubSystem"
+msgid "Mod Instance Sub System"
+msgstr "Mod 实例子系统"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification"
+msgid "Mod Load Notification"
+msgstr "Mod 加载通知"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:ErrorCode"
+msgid "Error Code"
+msgstr "错误代码"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:InputName"
+msgid "Input Name"
+msgstr "输入名称"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:ModId"
+msgid "Mod Id"
+msgstr "Mod ID"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:Reason"
+msgid "Reason"
+msgstr "原因"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:Version"
+msgid "Version"
+msgstr "版本"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:bAlreadyMounted"
+msgid "Already Mounted"
+msgstr "已挂载"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:bStartup"
+msgid "Startup"
+msgstr "启动时"
+
+msgctxt "UObjectDisplayNames,ModLoadNotification:bSucceeded"
+msgid "Succeeded"
+msgstr "成功"
+
+msgctxt "UObjectDisplayNames,ModPayloadObject"
+msgid "Mod Payload Object"
+msgstr "Mod 载荷对象"
+
+msgctxt "UObjectDisplayNames,ModServiceBuffer"
+msgid "Mod Service Buffer"
+msgstr "Mod 服务缓冲区"
+
+msgctxt "UObjectDisplayNames,ModServiceCompletion"
+msgid "Mod Service Completion"
+msgstr "Mod 服务完成对象"
+
+msgctxt "UObjectDisplayNames,ModServiceCompletion:Complete"
+msgid "Complete"
+msgstr "完成"
+
+msgctxt "UObjectDisplayNames,ModServiceCompletion:CompleteWithoutValue"
+msgid "Complete Without Value"
+msgstr "无返回值完成"
+
+msgctxt "UObjectDisplayNames,ModServiceCompletion:Fail"
+msgid "Fail"
+msgstr "失败"
+
+msgctxt "UObjectDisplayNames,ModServiceHandle"
+msgid "Mod Service Handle"
+msgstr "Mod 服务句柄"
+
+msgctxt "UObjectDisplayNames,ModServiceLibrary"
+msgid "Mod Service Library"
+msgstr "Mod 服务函数库"
+
+msgctxt "UObjectDisplayNames,ModServiceLibrary:GetServiceCompletion"
+msgid "Get Service Completion"
+msgstr "获取服务完成对象"
+
+msgctxt "UObjectDisplayNames,ModServiceLibrary:WithdrawService"
+msgid "Withdraw Service"
+msgstr "注销服务"
+
+msgctxt "UObjectDisplayNames,ModServiceRequest"
+msgid "Mod Service Request"
+msgstr "Mod 服务请求"
+
+msgctxt "UObjectDisplayNames,ModServiceRequest:Cancel"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "UObjectDisplayNames,ModServiceRequest:Completed"
+msgid "Completed"
+msgstr "已完成"
+
+msgctxt "UObjectDisplayNames,ModServiceRequest:Failed"
+msgid "Failed"
+msgstr "失败"

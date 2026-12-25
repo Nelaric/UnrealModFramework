@@ -35,6 +35,20 @@
 			"Optional": true
 		}
 	],
+	"LocalizationTargets": [
+		{
+			"Name": "ModDistributionEditor",
+			"LoadingPolicy": "Editor"
+		},
+		{
+			"Name": "ModDistributionPropertyNames",
+			"LoadingPolicy": "PropertyNames"
+		},
+		{
+			"Name": "ModDistributionToolTips",
+			"LoadingPolicy": "ToolTips"
+		}
+	],
 	"Modules": [
 		{
 			"Name": "ModDistribution",

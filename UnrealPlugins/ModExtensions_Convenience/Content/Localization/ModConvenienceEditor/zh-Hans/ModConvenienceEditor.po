@@ -1,0 +1,97 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModConvenienceEditor
+msgid ""
+msgstr ""
+"Project-Id-Version: ModConvenienceEditor\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "ModBindContentSlot,AssetType"
+msgid "Asset Type"
+msgstr "资产类型"
+
+msgctxt "ModBindContentSlot,BadChoice"
+msgid "Select a supported asset type for @@."
+msgstr "请为 @@ 选择支持的资产类型。"
+
+msgctxt "ModBindContentSlot,Category"
+msgid "Mod|Content Slots"
+msgstr "Mod|内容槽"
+
+msgctxt "ModBindContentSlot,Slot"
+msgid "Slot"
+msgstr "内容槽"
+
+msgctxt "ModBindContentSlot,Target"
+msgid "Target"
+msgstr "目标"
+
+msgctxt "ModBindContentSlot,Title"
+msgid "Bind Content Slot"
+msgstr "绑定内容槽"
+
+msgctxt "ModBindContentSlot,Tooltip"
+msgid "Connect a component or widget, or select a writable variable on Self. Leave both events empty to apply changes automatically. Connect one event to control application."
+msgstr "连接组件或控件，或在自身上选择可写变量。两个事件都留空时自动应用更改，也可连接其中一个事件自行控制。"
+
+msgctxt "ModBindContentSlot,TwoCallbacks"
+msgid "Connect only one change event on @@."
+msgstr "@@ 只能连接一个变更事件。"
+
+msgctxt "ModContentSlotAssets,Animation"
+msgid "Animation"
+msgstr "动画"
+
+msgctxt "ModContentSlotAssets,Auto"
+msgid "Automatic"
+msgstr "自动"
+
+msgctxt "ModContentSlotAssets,Material"
+msgid "Material"
+msgstr "材质"
+
+msgctxt "ModContentSlotAssets,MaterialIndex"
+msgid "Material (Index)"
+msgstr "材质（按索引）"
+
+msgctxt "ModContentSlotAssets,MaterialName"
+msgid "Material (Name)"
+msgstr "材质（按名称）"
+
+msgctxt "ModContentSlotAssets,NiagaraSystem"
+msgid "Niagara System"
+msgstr "Niagara 系统"
+
+msgctxt "ModContentSlotAssets,ParticleSystem"
+msgid "Particle System"
+msgstr "粒子系统"
+
+msgctxt "ModContentSlotAssets,SkeletalMesh"
+msgid "Skeletal Mesh"
+msgstr "骨骼网格体"
+
+msgctxt "ModContentSlotAssets,Sound"
+msgid "Sound"
+msgstr "声音"
+
+msgctxt "ModContentSlotAssets,StaticMesh"
+msgid "Static Mesh"
+msgstr "静态网格体"
+
+msgctxt "ModContentSlotAssets,Texture"
+msgid "Texture"
+msgstr "纹理"
+
+msgctxt "ModContentSlotAssets,Texture2D"
+msgid "Texture 2D"
+msgstr "二维纹理"
+
+msgctxt "ModContentSlotAssets,Variable"
+msgid "Variable"
+msgstr "变量"
+
+msgctxt "UObjectCategory,Mod|Content Slots"
+msgid "Mod|Content Slots"
+msgstr "Mod|内容槽"

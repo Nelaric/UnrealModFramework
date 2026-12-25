@@ -1,0 +1,293 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModFrameworkPropertyNames
+msgid ""
+msgstr ""
+"Project-Id-Version: ModFrameworkPropertyNames\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectDisplayNames,EModBlueprintExtensionScalar"
+msgid "EMod Blueprint Extension Scalar"
+msgstr "Mod 蓝图扩展标量类型"
+
+msgctxt "UObjectDisplayNames,EModBlueprintExtensionScalar.Bool"
+msgid "Bool"
+msgstr "布尔值"
+
+msgctxt "UObjectDisplayNames,EModBlueprintExtensionScalar.Byte"
+msgid "Byte"
+msgstr "字节"
+
+msgctxt "UObjectDisplayNames,EModBlueprintExtensionScalar.Double"
+msgid "Double"
+msgstr "双精度浮点数"
+
+msgctxt "UObjectDisplayNames,EModBlueprintExtensionScalar.Float"
+msgid "Float"
+msgstr "单精度浮点数"
+
+msgctxt "UObjectDisplayNames,EModBlueprintExtensionScalar.Int32"
+msgid "Int 32"
+msgstr "32 位整数"
+
+msgctxt "UObjectDisplayNames,EModBlueprintExtensionScalar.Int64"
+msgid "Int 64"
+msgstr "64 位整数"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookOperation"
+msgid "EMod Blueprint Hook Operation"
+msgstr "Mod 蓝图 Hook 操作"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookOperation.Cancel"
+msgid "Cancel"
+msgstr "取消"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookOperation.ModifyInputs"
+msgid "Modify Inputs"
+msgstr "修改输入"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookOperation.ModifyResult"
+msgid "Modify Result"
+msgstr "修改结果"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookOperation.Replace"
+msgid "Replace"
+msgstr "替换"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookOperation.Wrap"
+msgid "Wrap"
+msgstr "包装执行"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookStage"
+msgid "EMod Blueprint Hook Stage"
+msgstr "Mod 蓝图 Hook 阶段"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookStage.On"
+msgid "On"
+msgstr "执行中"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookStage.Post"
+msgid "Post"
+msgstr "执行后"
+
+msgctxt "UObjectDisplayNames,EModBlueprintHookStage.Pre"
+msgid "Pre"
+msgstr "执行前"
+
+msgctxt "UObjectDisplayNames,EModSettingOverride"
+msgid "EMod Setting Override"
+msgstr "Mod 设置覆盖方式"
+
+msgctxt "UObjectDisplayNames,EModSettingOverride.Automatic"
+msgid "Automatic"
+msgstr "自动"
+
+msgctxt "UObjectDisplayNames,EModSettingOverride.Disabled"
+msgid "Disabled"
+msgstr "禁用"
+
+msgctxt "UObjectDisplayNames,EModSettingOverride.Enabled"
+msgid "Enabled"
+msgstr "启用"
+
+msgctxt "UObjectDisplayNames,ModBlueprintAPIExport"
+msgid "Mod Blueprint APIExport"
+msgstr "Mod 蓝图 API 导出"
+
+msgctxt "UObjectDisplayNames,ModBlueprintAPIExport:Permissions"
+msgid "Permissions"
+msgstr "权限"
+
+msgctxt "UObjectDisplayNames,ModBlueprintAPIExport:PublicName"
+msgid "Public Name"
+msgstr "公开名称"
+
+msgctxt "UObjectDisplayNames,ModBlueprintAPIExport:Scope"
+msgid "Scope"
+msgstr "作用域"
+
+msgctxt "UObjectDisplayNames,ModBlueprintAPIExport:Thread"
+msgid "Thread"
+msgstr "线程"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport"
+msgid "Mod Blueprint Event Export"
+msgstr "Mod 蓝图事件导出"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:ObjectType"
+msgid "Object Type"
+msgstr "对象类型"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:ObjectViewId"
+msgid "Object View Id"
+msgstr "对象视图 ID"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:PayloadType"
+msgid "Payload Type"
+msgstr "载荷类型"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:PublishRule"
+msgid "Publish Rule"
+msgstr "发布规则"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:Scalar"
+msgid "Scalar"
+msgstr "标量类型"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:SourceScope"
+msgid "Source Scope"
+msgstr "来源作用域"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:SubscribePermission"
+msgid "Subscribe Permission"
+msgstr "订阅权限"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:bAuthorityOnly"
+msgid "Authority Only"
+msgstr "仅限权威端"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:bImmediateUnsubscribe"
+msgid "Immediate Unsubscribe"
+msgstr "立即取消订阅"
+
+msgctxt "UObjectDisplayNames,ModBlueprintEventExport:bScalarPayload"
+msgid "Scalar Payload"
+msgstr "标量载荷"
+
+msgctxt "UObjectDisplayNames,ModBlueprintExportEntry"
+msgid "Mod Blueprint Export Entry"
+msgstr "Mod 蓝图导出项"
+
+msgctxt "UObjectDisplayNames,ModBlueprintExportEntry:Description"
+msgid "Description"
+msgstr "说明"
+
+msgctxt "UObjectDisplayNames,ModBlueprintExportEntry:DisplayName"
+msgid "Display Name"
+msgstr "显示名称"
+
+msgctxt "UObjectDisplayNames,ModBlueprintExportEntry:ExportVersion"
+msgid "Export Version"
+msgstr "导出版本"
+
+msgctxt "UObjectDisplayNames,ModBlueprintExports"
+msgid "Mod Blueprint Exports"
+msgstr "Mod 蓝图导出"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport"
+msgid "Mod Blueprint Hook Export"
+msgstr "Mod 蓝图 Hook 导出"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:AllowedOperations"
+msgid "Allowed Operations"
+msgstr "允许的操作"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:AllowedStages"
+msgid "Allowed Stages"
+msgstr "允许的阶段"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:ContextType"
+msgid "Context Type"
+msgstr "上下文类型"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:ObjectType"
+msgid "Object Type"
+msgstr "对象类型"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:ObjectViewId"
+msgid "Object View Id"
+msgstr "对象视图 ID"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:Permission"
+msgid "Permission"
+msgstr "权限"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:Scalar"
+msgid "Scalar"
+msgstr "标量类型"
+
+msgctxt "UObjectDisplayNames,ModBlueprintHookExport:bAuthorityOnly"
+msgid "Authority Only"
+msgstr "仅限权威端"
+
+msgctxt "UObjectDisplayNames,ModExperimentalProjectSettings"
+msgid "Mod Experimental Project Settings"
+msgstr "Mod 实验性项目设置"
+
+msgctxt "UObjectDisplayNames,ModExperimentalProjectSettings:bEnableCrossPlatformMod"
+msgid "Enable Cross-Platform Mods"
+msgstr "启用跨平台 Mod"
+
+msgctxt "UObjectDisplayNames,ModExportProjectSettings"
+msgid "Mod Export Project Settings"
+msgstr "Mod 导出项目设置"
+
+msgctxt "UObjectDisplayNames,ModExportProjectSettings:APIPermissions"
+msgid "API Permissions"
+msgstr "API 权限"
+
+msgctxt "UObjectDisplayNames,ModExportProjectSettings:APIScopes"
+msgid "API Scopes"
+msgstr "API 作用域"
+
+msgctxt "UObjectDisplayNames,ModExportProjectSettings:APIThreads"
+msgid "API Threads"
+msgstr "API 调用线程"
+
+msgctxt "UObjectDisplayNames,ModExportProjectSettings:EventPublishRules"
+msgid "Event Publishing Rules"
+msgstr "事件发布规则"
+
+msgctxt "UObjectDisplayNames,ModExportProjectSettings:EventSourceScopes"
+msgid "Event Source Scopes"
+msgstr "事件源作用域"
+
+msgctxt "UObjectDisplayNames,ModLoaderProjectSettings"
+msgid "Mod Loader Project Settings"
+msgstr "Mod 加载器项目设置"
+
+msgctxt "UObjectDisplayNames,ModLoaderProjectSettings:PreparationTimeoutSeconds"
+msgid "Load Preparation Timeout (Seconds)"
+msgstr "加载准备超时（秒）"
+
+msgctxt "UObjectDisplayNames,ModLoaderProjectSettings:bEnableAllMods"
+msgid "Enable All Mods by Default"
+msgstr "默认启用全部 Mod"
+
+msgctxt "UObjectDisplayNames,ModLoaderProjectSettings:bLoadAtStartup"
+msgid "Load Mods at Startup"
+msgstr "启动时加载 Mod"
+
+msgctxt "UObjectDisplayNames,ModLoaderProjectSettings:bPrepareWorldAtStartup"
+msgid "Prepare World Automatically"
+msgstr "自动准备 World"
+
+msgctxt "UObjectDisplayNames,ModLoaderProjectSettings:bWatchForChanges"
+msgid "Watch Mod Folder"
+msgstr "监听 Mod 目录"
+
+msgctxt "UObjectDisplayNames,ModSDKProjectSettings"
+msgid "Mod SDKProject Settings"
+msgstr "Mod SDK 项目设置"
+
+msgctxt "UObjectDisplayNames,ModSDKProjectSettings:ModCookTargets"
+msgid "Mod Cook Targets"
+msgstr "Mod Cook 目标"
+
+msgctxt "UObjectDisplayNames,ModSDKProjectSettings:NativeNamespace"
+msgid "Native C++ Namespace"
+msgstr "原生 C++ 命名空间"
+
+msgctxt "UObjectDisplayNames,ModSDKProjectSettings:PluginName"
+msgid "SDK Plugin Name"
+msgstr "SDK 插件名称"
+
+msgctxt "UObjectDisplayNames,ModSDKProjectSettings:SDKVersion"
+msgid "SDK Version"
+msgstr "SDK 版本"
+
+msgctxt "UObjectDisplayNames,ModSettingsPage"
+msgid "Mod Settings Page"
+msgstr "Mod 设置页"

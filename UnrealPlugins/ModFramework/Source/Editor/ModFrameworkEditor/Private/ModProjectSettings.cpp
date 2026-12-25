@@ -74,12 +74,13 @@ FText UModSDKProjectSettings::ValidateSettings() const
 	if (!IsSDKName(PluginName) || !IsSDKName(NativeNamespace) ||
 	    PluginName.Equals(TEXT("ModDevelopmentSDKEditor"), ESearchCase::IgnoreCase))
 	{
-		return LOCTEXT("InvalidName", "SDK 插件名和命名空间须以英文字母开头，仅含字母、数字和下划线，最多 "
-		                              "80 个字符。插件名不能使用 ModDevelopmentSDKEditor。");
+		return LOCTEXT("InvalidName", "SDK plugin names and namespaces must start with a letter and contain at most 80 "
+		                              "ASCII letters, digits or underscores. ModDevelopmentSDKEditor is reserved.");
 	}
 	if (!IsSDKVersion(SDKVersion))
 	{
-		return LOCTEXT("InvalidVersion", "SDK 版本请填写三段数字，例如 1.0.0，或留空使用默认值。");
+		return LOCTEXT("InvalidVersion", "Enter three version numbers separated by dots, such as 1.0.0, or leave the "
+		                                 "version empty to use the default.");
 	}
 	return FText::GetEmpty();
 }

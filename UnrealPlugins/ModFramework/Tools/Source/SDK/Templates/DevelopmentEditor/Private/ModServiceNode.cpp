@@ -4,6 +4,7 @@
 
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "BlueprintNodeSpawner.h"
+#include "EdGraph/EdGraphNodeUtils.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_IfThenElse.h"
@@ -11,6 +12,8 @@
 #include "ModServiceLibrary.h"
 #include "Packaging/ModAuthorServices.h"
 #include "UObject/UObjectIterator.h"
+
+#define LOCTEXT_NAMESPACE "ModServiceNode"
 
 namespace
 {
@@ -116,12 +119,18 @@ UModAsyncServiceNode::UModAsyncServiceNode(const FObjectInitializer& Initializer
 
 FText UModServiceNode::GetNodeTitle(ENodeTitleType::Type) const
 {
-	return FText::FromString(Method.IsEmpty() ? TEXT("Acquire ") + Service : Service + TEXT(".") + Method);
+	if (!Method.IsEmpty())
+	{
+		return FText::AsCultureInvariant(Service + TEXT(".") + Method);
+	}
+	FNodeTextCache Title;
+	Title.SetCachedText(FText::Format(LOCTEXT("Acquire", "Acquire {0}"), FText::AsCultureInvariant(Service)), this);
+	return Title.GetCachedText();
 }
 
 FText UModServiceNode::GetMenuCategory() const
 {
-	return FText::FromString(TEXT("Mod|Service|") + Service);
+	return FText::Format(LOCTEXT("Category", "Mod|Service|{0}"), FText::AsCultureInvariant(Service));
 }
 
 FBlueprintNodeSignature UModServiceNode::GetSignature() const
@@ -179,10 +188,11 @@ void UModServiceNode::GetMenuActions(FBlueprintActionDatabaseRegistrar& Registra
 void UModServiceNode::AllocateDefaultPins()
 {
 	CreatePin(EGPD_Input, FSchema::PC_Exec, FSchema::PN_Execute);
-	CreatePin(EGPD_Output, FSchema::PC_Exec, TEXT("Completed"));
-	CreatePin(EGPD_Output, FSchema::PC_Exec, TEXT("Failed"));
+	CreatePin(EGPD_Output, FSchema::PC_Exec, TEXT("Completed"))->PinFriendlyName = LOCTEXT("Completed", "Completed");
+	CreatePin(EGPD_Output, FSchema::PC_Exec, TEXT("Failed"))->PinFriendlyName = LOCTEXT("Failed", "Failed");
 	CreatePin(Method.IsEmpty() ? EGPD_Output : EGPD_Input, FSchema::PC_Struct, FModServiceHandle::StaticStruct(),
-	          TEXT("Handle"));
+	          TEXT("Handle"))
+	    ->PinFriendlyName = LOCTEXT("Handle", "Handle");
 	if (Method.IsEmpty())
 	{
 		return;
@@ -190,7 +200,8 @@ void UModServiceNode::AllocateDefaultPins()
 	if (bAsync)
 	{
 		CreatePin(EGPD_Output, FSchema::PC_Exec, FSchema::PN_Then);
-		CreatePin(EGPD_Output, FSchema::PC_Object, UModServiceRequest::StaticClass(), TEXT("Request"));
+		CreatePin(EGPD_Output, FSchema::PC_Object, UModServiceRequest::StaticClass(), TEXT("Request"))
+		    ->PinFriendlyName = LOCTEXT("Request", "Request");
 	}
 	TArray<FServicePin> Input, Output;
 	if (ResolvePins(*this, Input, Output))
@@ -202,7 +213,11 @@ void UModServiceNode::AllocateDefaultPins()
 		}
 		for (const auto& Pin : Output)
 		{
-			CreatePin(EGPD_Output, Pin.Type, Pin.Name);
+			auto* Result = CreatePin(EGPD_Output, Pin.Type, Pin.Name);
+			if (Pin.Name == TEXT("Result"))
+			{
+				Result->PinFriendlyName = LOCTEXT("Result", "Result");
+			}
 		}
 	}
 }
@@ -213,7 +228,8 @@ void UModServiceNode::ExpandNode(FKismetCompilerContext& Compiler, UEdGraph* Gra
 	TArray<FServicePin> Input, Output;
 	if (!ResolvePins(*this, Input, Output))
 	{
-		Compiler.MessageLog.Error(TEXT("@@ requires its original .modservice method signature."), this);
+		Compiler.MessageLog.Error(
+		    *LOCTEXT("SignatureChanged", "@@ requires its original .modservice method signature.").ToString(), this);
 		BreakAllNodeLinks();
 		return;
 	}
@@ -227,7 +243,7 @@ void UModServiceNode::ExpandNode(FKismetCompilerContext& Compiler, UEdGraph* Gra
 	auto* Handle = FindPin(TEXT("Handle"));
 	if (!Handle)
 	{
-		Compiler.MessageLog.Error(TEXT("Refresh the service handle pin on @@."), this);
+		Compiler.MessageLog.Error(*LOCTEXT("RefreshHandle", "Refresh the service handle pin on @@.").ToString(), this);
 		BreakAllNodeLinks();
 		return;
 	}
@@ -263,7 +279,7 @@ void UModServiceNode::ExpandNode(FKismetCompilerContext& Compiler, UEdGraph* Gra
 		auto* Pin = FindPin(Field.Name);
 		if (!Pin || Pin->PinType != Field.Type)
 		{
-			Compiler.MessageLog.Error(TEXT("Refresh the input pins on @@."), this);
+			Compiler.MessageLog.Error(*LOCTEXT("RefreshInputs", "Refresh the input pins on @@.").ToString(), this);
 			BreakAllNodeLinks();
 			return;
 		}
@@ -311,7 +327,7 @@ void UModServiceNode::ExpandNode(FKismetCompilerContext& Compiler, UEdGraph* Gra
 		auto* Pin = FindPin(Field.Name);
 		if (!Pin || Pin->PinType != Field.Type)
 		{
-			Compiler.MessageLog.Error(TEXT("Refresh the result pins on @@."), this);
+			Compiler.MessageLog.Error(*LOCTEXT("RefreshResults", "Refresh the result pins on @@.").ToString(), this);
 			break;
 		}
 		auto* Read = Function(GET_FUNCTION_NAME_CHECKED(UModServiceLibrary, ReadValue));
@@ -324,3 +340,5 @@ void UModServiceNode::ExpandNode(FKismetCompilerContext& Compiler, UEdGraph* Gra
 	}
 	BreakAllNodeLinks();
 }
+
+#undef LOCTEXT_NAMESPACE

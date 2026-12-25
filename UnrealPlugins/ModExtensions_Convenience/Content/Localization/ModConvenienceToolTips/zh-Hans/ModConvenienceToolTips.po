@@ -1,0 +1,217 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModConvenienceToolTips
+msgid ""
+msgstr ""
+"Project-Id-Version: ModConvenienceToolTips\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectToolTips,ModAnimationContentSlot"
+msgid "Typed Blueprint access to UAnimationAsset selections."
+msgstr "在蓝图中访问选定的 UAnimationAsset 资源。"
+
+msgctxt "UObjectToolTips,ModAnimationContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UAnimationAsset value, or null if unavailable."
+msgstr "读取当前选定的 UAnimationAsset，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModAnimationContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UAnimationAsset value, or null if unavailable."
+msgstr "读取实际应用到目标的 UAnimationAsset，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModAnimationContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UAnimationAsset value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UAnimationAsset，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModContentSlot"
+msgid "Store this object to apply an asset later or remove the binding."
+msgstr "保存此对象以便稍后应用资产或解除绑定。"
+
+msgctxt "UObjectToolTips,ModContentSlot:Apply"
+msgid "@brief Writes the latest selection without notifying listeners.\n@return True if the target accepted the write."
+msgstr "写入最新选择，不通知监听器。目标接受写入时返回 true。"
+
+msgctxt "UObjectToolTips,ModContentSlot:ApplyDefault"
+msgid "@brief Restores the original and keeps following this slot.\n@return True if the target accepted the write."
+msgstr "恢复初始资源并继续跟踪内容槽。目标接受写入时返回 true。"
+
+msgctxt "UObjectToolTips,ModContentSlot:GetCandidates"
+msgid "@brief Lists candidates from the last resolution.\n@return Descriptions in precedence order."
+msgstr "按优先级列出最近一次解析得到的候选项。"
+
+msgctxt "UObjectToolTips,ModContentSlot:GetModId"
+msgid "@brief Finds the current provider.\n@return The Mod identifier, or empty for game content."
+msgstr "获取当前提供者的 Mod ID。游戏自带内容返回空值。"
+
+msgctxt "UObjectToolTips,ModContentSlot:IsApplied"
+msgid "@brief Compares the target to the resolved resource.\n@return True when both have the same value."
+msgstr "目标值与解析出的资源一致时返回 true。"
+
+msgctxt "UObjectToolTips,ModContentSlot:IsBound"
+msgid "@brief Checks the registration and target.\n@return True while this handle is usable."
+msgstr "检查注册和目标是否有效。句柄可用时返回 true。"
+
+msgctxt "UObjectToolTips,ModContentSlot:IsOverridden"
+msgid "@brief Checks the source of the selected asset.\n@return True if a Mod won the selection."
+msgstr "当前选中的资产由 Mod 提供时返回 true。"
+
+msgctxt "UObjectToolTips,ModContentSlot:IsReady"
+msgid "@brief Checks the World selection.\n@return True after resolution in an active World."
+msgstr "在活跃世界中完成解析后返回 true。"
+
+msgctxt "UObjectToolTips,ModContentSlot:RemoveBind"
+msgid "@brief Cancels updates without changing the target.\n@return True on the first removal of a live binding."
+msgstr "停止更新并保留目标当前值。第一次移除有效绑定时返回 true。"
+
+msgctxt "UObjectToolTips,ModContentSlotLibrary"
+msgid "@brief Binds assets to targets on the game thread.\n@details Leave both events unconnected for automatic application.\nConnect exactly one to handle changes manually. Initial events are\ndeferred until the caller can store the returned object."
+msgstr "在游戏线程上将资产绑定到目标。两个事件均留空时自动应用，连接一个事件时由该事件控制应用。"
+
+msgctxt "UObjectToolTips,ModMaterialContentSlot"
+msgid "Typed Blueprint access to UMaterialInterface selections."
+msgstr "在蓝图中访问选定的 UMaterialInterface 资源。"
+
+msgctxt "UObjectToolTips,ModMaterialContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UMaterialInterface value, or null if unavailable."
+msgstr "读取当前选定的 UMaterialInterface，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModMaterialContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UMaterialInterface value, or null if unavailable."
+msgstr "读取实际应用到目标的 UMaterialInterface，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModMaterialContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UMaterialInterface value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UMaterialInterface，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModNiagaraContentSlot"
+msgid "Typed Blueprint access to UNiagaraSystem selections."
+msgstr "在蓝图中访问选定的 UNiagaraSystem 资源。"
+
+msgctxt "UObjectToolTips,ModNiagaraContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UNiagaraSystem value, or null if unavailable."
+msgstr "读取当前选定的 UNiagaraSystem，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModNiagaraContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UNiagaraSystem value, or null if unavailable."
+msgstr "读取实际应用到目标的 UNiagaraSystem，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModNiagaraContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UNiagaraSystem value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UNiagaraSystem，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModNiagaraContentSlotLibrary"
+msgid "Niagara targets share the same binding and callback rules."
+msgstr "Niagara 目标遵循相同的绑定和回调规则。"
+
+msgctxt "UObjectToolTips,ModObjectContentSlot"
+msgid "Typed Blueprint access to UObject selections."
+msgstr "在蓝图中访问选定的 UObject 资源。"
+
+msgctxt "UObjectToolTips,ModObjectContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UObject value, or null if unavailable."
+msgstr "读取当前选定的 UObject，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModObjectContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UObject value, or null if unavailable."
+msgstr "读取实际应用到目标的 UObject，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModObjectContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UObject value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UObject，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModParticleSystemContentSlot"
+msgid "Typed Blueprint access to UParticleSystem selections."
+msgstr "在蓝图中访问选定的 UParticleSystem 资源。"
+
+msgctxt "UObjectToolTips,ModParticleSystemContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UParticleSystem value, or null if unavailable."
+msgstr "读取当前选定的 UParticleSystem，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModParticleSystemContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UParticleSystem value, or null if unavailable."
+msgstr "读取实际应用到目标的 UParticleSystem，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModParticleSystemContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UParticleSystem value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UParticleSystem，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModSkeletalMeshContentSlot"
+msgid "Typed Blueprint access to USkeletalMesh selections."
+msgstr "在蓝图中访问选定的 USkeletalMesh 资源。"
+
+msgctxt "UObjectToolTips,ModSkeletalMeshContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The USkeletalMesh value, or null if unavailable."
+msgstr "读取当前选定的 USkeletalMesh，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModSkeletalMeshContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The USkeletalMesh value, or null if unavailable."
+msgstr "读取实际应用到目标的 USkeletalMesh，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModSkeletalMeshContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The USkeletalMesh value, or null if unavailable."
+msgstr "读取绑定时保存的原始 USkeletalMesh，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModSoundContentSlot"
+msgid "Typed Blueprint access to USoundBase selections."
+msgstr "在蓝图中访问选定的 USoundBase 资源。"
+
+msgctxt "UObjectToolTips,ModSoundContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The USoundBase value, or null if unavailable."
+msgstr "读取当前选定的 USoundBase，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModSoundContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The USoundBase value, or null if unavailable."
+msgstr "读取实际应用到目标的 USoundBase，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModSoundContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The USoundBase value, or null if unavailable."
+msgstr "读取绑定时保存的原始 USoundBase，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModStaticMeshContentSlot"
+msgid "Typed Blueprint access to UStaticMesh selections."
+msgstr "在蓝图中访问选定的 UStaticMesh 资源。"
+
+msgctxt "UObjectToolTips,ModStaticMeshContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UStaticMesh value, or null if unavailable."
+msgstr "读取当前选定的 UStaticMesh，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModStaticMeshContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UStaticMesh value, or null if unavailable."
+msgstr "读取实际应用到目标的 UStaticMesh，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModStaticMeshContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UStaticMesh value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UStaticMesh，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModTexture2DContentSlot"
+msgid "Typed Blueprint access to UTexture2D selections."
+msgstr "在蓝图中访问选定的 UTexture2D 资源。"
+
+msgctxt "UObjectToolTips,ModTexture2DContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UTexture2D value, or null if unavailable."
+msgstr "读取当前选定的 UTexture2D，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModTexture2DContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UTexture2D value, or null if unavailable."
+msgstr "读取实际应用到目标的 UTexture2D，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModTexture2DContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UTexture2D value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UTexture2D，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModTextureContentSlot"
+msgid "Typed Blueprint access to UTexture selections."
+msgstr "在蓝图中访问选定的 UTexture 资源。"
+
+msgctxt "UObjectToolTips,ModTextureContentSlot:Get"
+msgid "@brief Reads the current choice.\n@return The UTexture value, or null if unavailable."
+msgstr "读取当前选定的 UTexture，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModTextureContentSlot:GetApplied"
+msgid "@brief Reads the actual target value.\n@return The UTexture value, or null if unavailable."
+msgstr "读取实际应用到目标的 UTexture，不可用时返回空值。"
+
+msgctxt "UObjectToolTips,ModTextureContentSlot:GetDefault"
+msgid "@brief Reads the captured original.\n@return The UTexture value, or null if unavailable."
+msgstr "读取绑定时保存的原始 UTexture，不可用时返回空值。"

@@ -74,11 +74,23 @@ list(APPEND development_editor_files
     Source/ModContent/Private/ModContentModule.cpp
     ${format_sources} ${compiler_sources})
 
+# Use the same reflected ModEnv identities and translations in the game and author editors.
+set(framework_localization "${CMAKE_CURRENT_LIST_DIR}/../../../../Content/Localization")
+file(GLOB_RECURSE environment_translations ${track_editor_sources} RELATIVE "${framework_localization}"
+    "${framework_localization}/ModEnv*/*.locmeta" "${framework_localization}/ModEnv*/*.locres")
+file(GLOB_RECURSE editor_translations ${track_editor_sources} RELATIVE "${CMAKE_CURRENT_LIST_DIR}/Content/Localization"
+    "${CMAKE_CURRENT_LIST_DIR}/Content/Localization/*.locmeta" "${CMAKE_CURRENT_LIST_DIR}/Content/Localization/*.locres")
+list(TRANSFORM environment_translations PREPEND "Content/Localization/")
+list(TRANSFORM editor_translations PREPEND "Content/Localization/")
+list(APPEND development_editor_files ${environment_translations} ${editor_translations})
+
 function(development_editor_source_path resource output)
     if(resource STREQUAL "Source/ModContent/ModContent.Build.cs")
         set(resource "ModContent.Build.cs")
     elseif(resource MATCHES "^Source/ModContent/(.+)$")
         set(resource "../../../../Source/Runtime/ModContent/${CMAKE_MATCH_1}")
+    elseif(resource MATCHES "^Content/Localization/ModEnv")
+        set(resource "../../../../${resource}")
     elseif(resource STREQUAL "Resources/Icon128.png")
         set(resource "../../../../Resources/Icon128.png")
     elseif(resource STREQUAL "Source/DevelopmentEditor/Private/ModToolbarMenu.h")

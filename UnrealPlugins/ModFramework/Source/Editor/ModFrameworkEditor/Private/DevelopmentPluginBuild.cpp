@@ -13,7 +13,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 {
 	if (ProjectFile.IsEmpty() || !FPaths::FileExists(ProjectFile))
 	{
-		OutError = LOCTEXT("MissingProject", "请先打开需要构建 Mod 开发 SDK 的 UE 工程。");
+		OutError = LOCTEXT("MissingProject", "Open the UE project you want to build the Mod development SDK for.");
 		return false;
 	}
 	const FString Project = FPaths::ConvertRelativePathToFull(ProjectFile);
@@ -26,7 +26,8 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 		if (Path->Contains(TEXT("\"")) || Path->Contains(TEXT("\r")) || Path->Contains(TEXT("\n")))
 		{
 			OutError =
-			    FText::Format(LOCTEXT("InvalidPath", "构建路径不能包含双引号或换行符。{0}"), FText::FromString(*Path));
+			    FText::Format(LOCTEXT("InvalidPath", "Build paths cannot contain double quotes or line breaks.\n{0}"),
+			                  FText::FromString(*Path));
 			return false;
 		}
 	}
@@ -50,7 +51,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 #endif
 	if (!FPaths::FileExists(Script))
 	{
-		OutError = FText::Format(LOCTEXT("MissingTools", "找不到 ModFramework 工具和工具准备脚本。{0}"),
+		OutError = FText::Format(LOCTEXT("MissingTools", "Could not find the ModFramework tools or setup script.\n{0}"),
 		                         FText::FromString(Tools));
 		return false;
 	}
@@ -70,7 +71,7 @@ bool FDevelopmentPluginBuild::TryPrepare(const FString& PluginDirectory, const F
 	// Reject them before preparing an argument string for the shell.
 	if (NativeProject.Contains(TEXT("%")) || NativeEngine.Contains(TEXT("%")) || NativeScript.Contains(TEXT("%")))
 	{
-		OutError = LOCTEXT("CmdPath", "自动准备 Windows 工具时，构建路径不能包含百分号。");
+		OutError = LOCTEXT("CmdPath", "Build paths cannot contain a percent sign during automatic Windows tool setup.");
 		return false;
 	}
 	OutBuild = {

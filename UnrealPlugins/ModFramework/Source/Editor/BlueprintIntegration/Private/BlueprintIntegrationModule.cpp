@@ -35,10 +35,10 @@ public:
 	explicit FExportTabFactory(TSharedPtr<FBlueprintEditor> InEditor)
 	    : FWorkflowTabFactory(ExportTabId, InEditor), Editor(InEditor)
 	{
-		TabLabel = LOCTEXT("ExportTab", "蓝图Mod导出");
+		TabLabel = LOCTEXT("ExportTab", "Blueprint Mod Exports");
 		TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.BlueprintCore");
 		ViewMenuDescription = TabLabel;
-		ViewMenuTooltip = LOCTEXT("ExportTabTooltip", "编辑当前蓝图的 API、Event 和 Hook 导出声明");
+		ViewMenuTooltip = LOCTEXT("ExportTabTooltip", "Edit API, event and hook declarations for this Blueprint");
 		bIsSingleton = true;
 	}
 
@@ -48,7 +48,7 @@ public:
 		{
 			return SNew(SModBlueprintExportPanel, Editor);
 		}
-		return SNew(STextBlock).Text(LOCTEXT("MissingEditor", "蓝图编辑器已关闭"));
+		return SNew(STextBlock).Text(LOCTEXT("MissingEditor", "The Blueprint editor is closed."));
 	}
 
 private:
@@ -58,7 +58,7 @@ private:
 TSharedRef<SDockTab> MakeExportDockTab(const TWeakPtr<FBlueprintEditor> Editor)
 {
 	const TSharedRef<SDockTab> Tab =
-	    SNew(SDockTab).TabRole(ETabRole::PanelTab).Label(LOCTEXT("ExportTab", "蓝图Mod导出"));
+	    SNew(SDockTab).TabRole(ETabRole::PanelTab).Label(LOCTEXT("ExportTab", "Blueprint Mod Exports"));
 	Tab->SetTabIcon(FAppStyle::GetBrush("ClassIcon.BlueprintCore"));
 	if (Editor.IsValid())
 	{
@@ -66,7 +66,7 @@ TSharedRef<SDockTab> MakeExportDockTab(const TWeakPtr<FBlueprintEditor> Editor)
 	}
 	else
 	{
-		Tab->SetContent(SNew(STextBlock).Text(LOCTEXT("MissingEditor", "蓝图编辑器已关闭")));
+		Tab->SetContent(SNew(STextBlock).Text(LOCTEXT("MissingEditor", "The Blueprint editor is closed.")));
 	}
 	return Tab;
 }
@@ -94,7 +94,7 @@ bool OpenFallbackTab(const TWeakPtr<FBlueprintEditor> WeakEditor, const FName To
 		TabManager
 		    ->RegisterTabSpawner(ExportTabId, FOnSpawnTab::CreateLambda([WeakEditor](const FSpawnTabArgs&)
 		                                                                { return MakeExportDockTab(WeakEditor); }))
-		    .SetDisplayName(LOCTEXT("ExportTab", "蓝图Mod导出"))
+		    .SetDisplayName(LOCTEXT("ExportTab", "Blueprint Mod Exports"))
 		    .SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.BlueprintCore"));
 	}
 	if (TabManager->FindExistingLiveTab(ExportTabId))

@@ -1,0 +1,293 @@
+# Copyright (c) 2026 Nelaric Contributors
+# ModFrameworkToolTips
+msgid ""
+msgstr ""
+"Project-Id-Version: ModFrameworkToolTips\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgctxt "UObjectToolTips,EModBlueprintExtensionScalar"
+msgid "Supported Blueprint pin types for scalar extension contracts."
+msgstr "标量扩展接口支持的蓝图引脚类型。"
+
+msgctxt "UObjectToolTips,EModBlueprintExtensionScalar.Bool"
+msgid "Boolean payload."
+msgstr "布尔载荷。"
+
+msgctxt "UObjectToolTips,EModBlueprintExtensionScalar.Byte"
+msgid "Unsigned byte payload."
+msgstr "无符号字节载荷。"
+
+msgctxt "UObjectToolTips,EModBlueprintExtensionScalar.Double"
+msgid "Double-precision floating-point payload."
+msgstr "双精度浮点载荷。"
+
+msgctxt "UObjectToolTips,EModBlueprintExtensionScalar.Float"
+msgid "Single-precision floating-point payload."
+msgstr "单精度浮点载荷。"
+
+msgctxt "UObjectToolTips,EModBlueprintExtensionScalar.Int32"
+msgid "Signed 32-bit integer payload."
+msgstr "有符号 32 位整数载荷。"
+
+msgctxt "UObjectToolTips,EModBlueprintExtensionScalar.Int64"
+msgid "Signed 64-bit integer payload."
+msgstr "有符号 64 位整数载荷。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookOperation"
+msgid "Operations that require an explicit grant on a Hook declaration."
+msgstr "需在 Hook 声明中明确授权的操作。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookOperation.Cancel"
+msgid "Pre: Cancel the operation before it executes."
+msgstr "在执行前取消原操作。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookOperation.ModifyInputs"
+msgid "Pre: Modify the inputs permitted by this Hook."
+msgstr "在执行前修改此 Hook 允许修改的输入。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookOperation.ModifyResult"
+msgid "Post: Modify the result permitted by this Hook."
+msgstr "在执行后修改此 Hook 允许修改的结果。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookOperation.Replace"
+msgid "On: Replace the original implementation."
+msgstr "在执行中替换原实现。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookOperation.Wrap"
+msgid "On: Wrap execution with a continuation."
+msgstr "在执行中包装原操作，按需调用后续逻辑。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookStage"
+msgid "Stages that a Hook declaration can open to Mod handlers."
+msgstr "Hook 声明可向 Mod 处理程序开放的阶段。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookStage.On"
+msgid "Runs in place of or around the underlying operation."
+msgstr "替代原操作或在其外层运行。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookStage.Post"
+msgid "Runs after a successful operation."
+msgstr "在原操作成功执行后运行。"
+
+msgctxt "UObjectToolTips,EModBlueprintHookStage.Pre"
+msgid "Runs before the underlying operation."
+msgstr "在原操作执行前运行。"
+
+msgctxt "UObjectToolTips,EModSettingOverride"
+msgid "An omitted key inherits its value from another Mod policy."
+msgstr "省略此键时，从其他 Mod 策略继承设置。"
+
+msgctxt "UObjectToolTips,EModSettingOverride.Automatic"
+msgid "Use the runtime default for this setting."
+msgstr "使用运行时的默认值。"
+
+msgctxt "UObjectToolTips,EModSettingOverride.Disabled"
+msgid "Write an explicit false value."
+msgstr "明确写入 false。"
+
+msgctxt "UObjectToolTips,EModSettingOverride.Enabled"
+msgid "Write an explicit true value."
+msgstr "明确写入 true。"
+
+msgctxt "UObjectToolTips,ModBlueprintAPIExport"
+msgid "A callable API declaration with its own implementation graph."
+msgstr "包含独立实现图的可调用 API 声明。"
+
+msgctxt "UObjectToolTips,ModBlueprintAPIExport:Permissions"
+msgid "Collection of permissions tracked by the mod blueprint API export."
+msgstr "调用此 API 所需的权限。"
+
+msgctxt "UObjectToolTips,ModBlueprintAPIExport:PublicName"
+msgid "Records the public name selected for the mod blueprint API export."
+msgstr "对外公开的 API 名称。"
+
+msgctxt "UObjectToolTips,ModBlueprintAPIExport:Scope"
+msgid "Records the scope selected for the mod blueprint API export."
+msgstr "允许调用此 API 的作用域。"
+
+msgctxt "UObjectToolTips,ModBlueprintAPIExport:Thread"
+msgid "Records the thread selected for the mod blueprint API export."
+msgstr "执行此 API 的线程。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport"
+msgid "An event declaration published through the Mod event bus."
+msgstr "通过 Mod 事件总线发布的事件声明。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:ObjectType"
+msgid "Records the object type selected for the mod blueprint event export."
+msgstr "事件对象的类型。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:ObjectViewId"
+msgid "Identifier used by the mod blueprint event export to match the object view."
+msgstr "用于匹配事件对象视图的标识符。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:PayloadType"
+msgid "Records the payload type selected for the mod blueprint event export."
+msgstr "事件载荷的类型。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:PublishRule"
+msgid "Records the publish rule selected for the mod blueprint event export."
+msgstr "此事件采用的发布规则。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:Scalar"
+msgid "Records the scalar selected for the mod blueprint event export."
+msgstr "事件载荷使用的标量类型。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:SourceScope"
+msgid "Records the source scope selected for the mod blueprint event export."
+msgstr "允许发布事件的来源作用域。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:SubscribePermission"
+msgid "@brief Records the subscribe permission selected for the mod blueprint\nevent export."
+msgstr "订阅事件所需的权限。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:bAuthorityOnly"
+msgid "@brief Flag consulted when handling authority only in the mod blueprint\nevent export."
+msgstr "是否仅限权威端发布。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:bImmediateUnsubscribe"
+msgid "@brief Flag consulted when handling immediate unsubscribe in the mod\nblueprint event export."
+msgstr "是否立即取消订阅。"
+
+msgctxt "UObjectToolTips,ModBlueprintEventExport:bScalarPayload"
+msgid "@brief Flag consulted when handling scalar payload in the mod blueprint\nevent export."
+msgstr "是否使用标量作为事件载荷。"
+
+msgctxt "UObjectToolTips,ModBlueprintExportEntry"
+msgid "One declaration owned by a Blueprint's Mod export extension."
+msgstr "蓝图 Mod 导出扩展中的一项声明。"
+
+msgctxt "UObjectToolTips,ModBlueprintExportEntry:Description"
+msgid "Description reported to the consumer of the mod blueprint export entry."
+msgstr "供使用者查看的导出说明。"
+
+msgctxt "UObjectToolTips,ModBlueprintExportEntry:DisplayName"
+msgid "Records the display name selected for the mod blueprint export entry."
+msgstr "蓝图导出项的显示名称。"
+
+msgctxt "UObjectToolTips,ModBlueprintExportEntry:ExportVersion"
+msgid "Records the export version selected for the mod blueprint export entry."
+msgstr "此声明的导出版本。"
+
+msgctxt "UObjectToolTips,ModBlueprintExports"
+msgid "Editor-owned declarations serialized inside a Blueprint asset."
+msgstr "保存在蓝图资产中的编辑器导出声明。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport"
+msgid "A Hook declaration with a typed context and original behavior graph."
+msgstr "包含指定类型上下文和原始行为图的 Hook 声明。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:AllowedOperations"
+msgid "Collection of allowed operations tracked by the mod blueprint hook export."
+msgstr "允许在此 Hook 中执行的操作。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:AllowedStages"
+msgid "Collection of allowed stages tracked by the mod blueprint hook export."
+msgstr "此 Hook 开放的阶段。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:ContextType"
+msgid "Records the context type selected for the mod blueprint hook export."
+msgstr "Hook 上下文的类型。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:ObjectType"
+msgid "Records the object type selected for the mod blueprint hook export."
+msgstr "Hook 对象的类型。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:ObjectViewId"
+msgid "Identifier used by the mod blueprint hook export to match the object view."
+msgstr "用于匹配 Hook 对象视图的标识符。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:Permission"
+msgid "Records the permission selected for the mod blueprint hook export."
+msgstr "使用此 Hook 所需的权限。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:Scalar"
+msgid "Records the scalar selected for the mod blueprint hook export."
+msgstr "Hook 使用的标量类型。"
+
+msgctxt "UObjectToolTips,ModBlueprintHookExport:bAuthorityOnly"
+msgid "@brief Flag consulted when handling authority only in the mod blueprint\nhook export."
+msgstr "是否仅允许权威端执行。"
+
+msgctxt "UObjectToolTips,ModExperimentalProjectSettings"
+msgid "Experiments share a page but keep their own configuration sections."
+msgstr "各实验性功能共用此页，分别保存在各自的配置节中。"
+
+msgctxt "UObjectToolTips,ModExperimentalProjectSettings:bEnableCrossPlatformMod"
+msgid "Include source assets in portable packages. Regenerate the SDK after edits."
+msgstr "勾选后，SDK 会将源资产打入跨平台包。修改后需重新生成 SDK。"
+
+msgctxt "UObjectToolTips,ModExportProjectSettings"
+msgid "Choices offered to games when declaring exported APIs and events."
+msgstr "控制游戏声明导出 API 和事件时可选的值。"
+
+msgctxt "UObjectToolTips,ModExportProjectSettings:APIPermissions"
+msgid "Game-defined permission identifiers for API exports."
+msgstr "游戏为导出 API 定义的权限标识符。"
+
+msgctxt "UObjectToolTips,ModExportProjectSettings:APIScopes"
+msgid "Available scope identifiers for API exports."
+msgstr "导出 API 可选的作用域标识符。"
+
+msgctxt "UObjectToolTips,ModExportProjectSettings:APIThreads"
+msgid "Available thread policies for API exports."
+msgstr "导出 API 可选的线程策略。"
+
+msgctxt "UObjectToolTips,ModExportProjectSettings:EventPublishRules"
+msgid "Available event delivery policies."
+msgstr "事件可选的发布策略。"
+
+msgctxt "UObjectToolTips,ModExportProjectSettings:EventSourceScopes"
+msgid "Available source scopes for event exports."
+msgstr "导出事件可选的来源作用域。"
+
+msgctxt "UObjectToolTips,ModLoaderProjectSettings"
+msgid "Project policy for loading local Mods and preparing a World."
+msgstr "配置本地 Mod 加载与世界初始化方式。"
+
+msgctxt "UObjectToolTips,ModLoaderProjectSettings:PreparationTimeoutSeconds"
+msgid "Archive and cache preparation budget in seconds."
+msgstr "准备归档和缓存允许使用的时间，单位为秒。"
+
+msgctxt "UObjectToolTips,ModLoaderProjectSettings:bEnableAllMods"
+msgid "Select every eligible package during the built-in startup scan."
+msgstr "在启动扫描时选中所有符合条件的包。"
+
+msgctxt "UObjectToolTips,ModLoaderProjectSettings:bLoadAtStartup"
+msgid "Discover local packages when the loader starts."
+msgstr "加载器启动时发现本地包。"
+
+msgctxt "UObjectToolTips,ModLoaderProjectSettings:bPrepareWorldAtStartup"
+msgid "Start the default extension session at world startup."
+msgstr "世界启动时开始默认扩展会话。"
+
+msgctxt "UObjectToolTips,ModLoaderProjectSettings:bWatchForChanges"
+msgid "Watch the local directory for new packages."
+msgstr "监听本地目录中新添加的包。"
+
+msgctxt "UObjectToolTips,ModSDKProjectSettings"
+msgid "Controls SDK identity and the cook targets available to authors."
+msgstr "配置 SDK 标识与 Mod 作者可用的 Cook 目标。"
+
+msgctxt "UObjectToolTips,ModSDKProjectSettings:ModCookTargets"
+msgid "Mobile targets for content-only Mods. After edits, rebuild the host and SDK."
+msgstr "纯内容 Mod 的移动端 Cook 目标。修改后需重新构建宿主并生成 SDK。"
+
+msgctxt "UObjectToolTips,ModSDKProjectSettings:NativeNamespace"
+msgid "Leave blank to infer. Rebuild the host and regenerate the SDK after edits."
+msgstr "留空自动推导。修改后需重新构建宿主并生成 SDK。"
+
+msgctxt "UObjectToolTips,ModSDKProjectSettings:PluginName"
+msgid "Leave blank to infer. Use ASCII letters, digits or underscores. Start with a letter."
+msgstr "留空自动推导插件名。名称须以英文字母开头，仅含字母、数字和下划线。"
+
+msgctxt "UObjectToolTips,ModSDKProjectSettings:SDKVersion"
+msgid "Example 1.0.0. Blank uses 0.0.0. Rebuild the host and regenerate the SDK after edits."
+msgstr "示例 1.0.0。留空使用开发版本 0.0.0。修改后需重新构建宿主并生成 SDK。"
+
+msgctxt "UObjectToolTips,ModSettingsPage"
+msgid "@brief Edits the named sections of a single GameMod settings page.\n@details ModConfigSection on the page class names the default INI section.\nProperties can override it. Nested records supply their own sections.\nCategory only controls the grouping shown in the editor."
+msgstr "编辑 GameMod 设置页。页面类的 ModConfigSection 指定默认配置节，属性可单独覆盖。分类只影响显示。"

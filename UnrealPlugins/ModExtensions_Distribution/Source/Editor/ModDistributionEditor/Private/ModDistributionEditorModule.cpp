@@ -39,12 +39,13 @@ public:
 		const auto Field = [&Provider](FName Name) { return Provider->GetChildHandle(Name).ToSharedRef(); };
 		const auto Instance = Field(GET_MEMBER_NAME_CHECKED(FModProjectProvider, InstanceName));
 		const auto Type = Field(GET_MEMBER_NAME_CHECKED(FModProjectProvider, Type));
-		auto& Basic = Children.AddGroup(TEXT("Identity"), LOCTEXT("Identity", "基本信息"), true);
+		auto& Basic = Children.AddGroup(TEXT("Identity"), LOCTEXT("Identity", "Basic Information"), true);
 		Basic.AddPropertyRow(Instance);
 		Basic.AddPropertyRow(Type);
 		Basic.AddPropertyRow(Field(GET_MEMBER_NAME_CHECKED(FModProjectProvider, GameId)));
 
-		auto& Connection = Children.AddGroup(TEXT("Connection"), LOCTEXT("Connection", "连接与认证"), true);
+		auto& Connection =
+		    Children.AddGroup(TEXT("Connection"), LOCTEXT("Connection", "Connection and Authentication"), true);
 		Connection.AddPropertyRow(Field(GET_MEMBER_NAME_CHECKED(FModProjectProvider, LoginMode)));
 		Connection.AddPropertyRow(Field(GET_MEMBER_NAME_CHECKED(FModProjectProvider, BaseUrl)));
 		Connection.AddPropertyRow(Field(GET_MEMBER_NAME_CHECKED(FModProjectProvider, UploadUrl)));
@@ -64,7 +65,7 @@ public:
 		}
 
 		const auto Specific = [&Children]() -> IDetailGroup&
-		{ return Children.AddGroup(TEXT("Adapter"), LOCTEXT("Adapter", "平台专属设置"), true); };
+		{ return Children.AddGroup(TEXT("Adapter"), LOCTEXT("Adapter", "Platform Settings"), true); };
 		if (Adapter.Equals(TEXT("Nexus"), ESearchCase::IgnoreCase))
 		{
 			Specific().AddPropertyRow(Field(GET_MEMBER_NAME_CHECKED(FModProjectProvider, GameDomain)));
@@ -98,16 +99,23 @@ public:
 		    FModProjectProvider::StaticStruct()->GetFName(),
 		    FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FProviderDetails>(); }));
 
-		ProjectPages.Add(*NewObject<UModDistributionProjectSettings>(), LOCTEXT("Platforms", "4. 分发平台"),
-		                 LOCTEXT("PlatformsDescription", "配置平台实例、跨平台搜索和订阅。"));
-		ProjectPages.Add(*NewObject<UModInstallationProjectSettings>(), LOCTEXT("Installation", "5. 获取与安装"),
-		                 LOCTEXT("InstallationDescription", "选择 Mod 获取渠道和下载后的安装方式。"));
-		ProjectPages.Add(*NewObject<UModUpdatesProjectSettings>(), LOCTEXT("Updates", "6. 更新与版本"),
-		                 LOCTEXT("UpdatesDescription", "配置更新检查、自动更新和已安装版本的管理。"));
-		ProjectPages.Add(*NewObject<UModProfilesProjectSettings>(), LOCTEXT("Profiles", "7. 配置方案与整合包"),
-		                 LOCTEXT("ProfilesDescription", "选择玩家可使用的 Mod 配置方案和整合包功能。"));
-		ProjectPages.Add(*NewObject<UModMultiplayerProjectSettings>(), LOCTEXT("Multiplayer", "8. 联机同步"),
-		                 LOCTEXT("MultiplayerDescription", "配置联机同步、服务器要求和允许的分发平台。"));
+		ProjectPages.Add(*NewObject<UModDistributionProjectSettings>(),
+		                 LOCTEXT("Platforms", "4. Distribution Platforms"),
+		                 LOCTEXT("PlatformsDescription",
+		                         "Configure provider instances, cross-platform searches and subscriptions."));
+		ProjectPages.Add(
+		    *NewObject<UModInstallationProjectSettings>(), LOCTEXT("Installation", "5. Acquisition and Installation"),
+		    LOCTEXT("InstallationDescription", "Choose where to get Mods and how to install them after download."));
+		ProjectPages.Add(
+		    *NewObject<UModUpdatesProjectSettings>(), LOCTEXT("Updates", "6. Updates and Versions"),
+		    LOCTEXT("UpdatesDescription", "Configure update checks, automatic updates and installed versions."));
+		ProjectPages.Add(
+		    *NewObject<UModProfilesProjectSettings>(), LOCTEXT("Profiles", "7. Profiles and Mod Packs"),
+		    LOCTEXT("ProfilesDescription", "Choose which profile and Mod pack features are available to players."));
+		ProjectPages.Add(*NewObject<UModMultiplayerProjectSettings>(),
+		                 LOCTEXT("Multiplayer", "8. Multiplayer Synchronization"),
+		                 LOCTEXT("MultiplayerDescription",
+		                         "Configure multiplayer synchronization, server requirements and allowed providers."));
 	}
 
 	void ShutdownModule() override
