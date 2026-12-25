@@ -22,7 +22,7 @@
 	"Modules": [
 		{
 			"Name": "ModConvenienceEditor",
-			"Type": "Editor",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "PostEngineInit"
 		},
 		{

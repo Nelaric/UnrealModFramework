@@ -146,18 +146,20 @@ template <class AssetType> TContentTarget<AssetType> ImageBrush(UImage* Image)
 }
 } // namespace
 
-TContentTarget<USkeletalMesh> SkeletalMesh(USkeletalMeshComponent* Target)
+TContentTarget<USkeletalMesh>
+TContentAdapter<USkeletalMeshComponent, USkeletalMesh>::Make(USkeletalMeshComponent* Target)
 {
 	return Property(Target, &USkeletalMeshComponent::GetSkeletalMeshAsset,
 	                &USkeletalMeshComponent::SetSkeletalMeshAsset);
 }
 
-TContentTarget<UStaticMesh> StaticMesh(UStaticMeshComponent* Target)
+TContentTarget<UStaticMesh> TContentAdapter<UStaticMeshComponent, UStaticMesh>::Make(UStaticMeshComponent* Target)
 {
 	return Property(Target, &UStaticMeshComponent::GetStaticMesh, &UStaticMeshComponent::SetStaticMesh);
 }
 
-TContentTarget<UAnimationAsset> Animation(USkeletalMeshComponent* Target)
+TContentTarget<UAnimationAsset>
+TContentAdapter<USkeletalMeshComponent, UAnimationAsset>::Make(USkeletalMeshComponent* Target)
 {
 	if (!IsInGameThread() || !IsValid(Target) || !SinglePlayer(Target))
 	{
@@ -173,22 +175,25 @@ TContentTarget<UAnimationAsset> Animation(USkeletalMeshComponent* Target)
 	    &SetSingleAnimation);
 }
 
-TContentTarget<UMaterialInterface> Material(UMeshComponent* Target, int32 ElementIndex)
+TContentTarget<UMaterialInterface> TContentAdapter<UMeshComponent, UMaterialInterface>::Make(UMeshComponent* Target,
+                                                                                             int32 ElementIndex)
 {
 	return MeshMaterial(Target, ElementIndex, NAME_None);
 }
 
-TContentTarget<UMaterialInterface> MaterialByName(UMeshComponent* Target, FName MaterialSlot)
+TContentTarget<UMaterialInterface> TContentAdapter<UMeshComponent, UMaterialInterface>::Make(UMeshComponent* Target,
+                                                                                             FName MaterialSlot)
 {
 	return MeshMaterial(Target, INDEX_NONE, MaterialSlot);
 }
 
-TContentTarget<UMaterialInterface> DecalMaterial(UDecalComponent* Target)
+TContentTarget<UMaterialInterface> TContentAdapter<UDecalComponent, UMaterialInterface>::Make(UDecalComponent* Target)
 {
 	return Property(Target, &UDecalComponent::GetDecalMaterial, &UDecalComponent::SetDecalMaterial);
 }
 
-TContentTarget<UTexture> TextureParameter(UMaterialInstanceDynamic* Target, FName ParameterName)
+TContentTarget<UTexture> TContentAdapter<UMaterialInstanceDynamic, UTexture>::Make(UMaterialInstanceDynamic* Target,
+                                                                                   FName ParameterName)
 {
 	UTexture* Existing = nullptr;
 	if (!IsInGameThread() || !IsValid(Target) || ParameterName.IsNone() ||
@@ -209,32 +214,33 @@ TContentTarget<UTexture> TextureParameter(UMaterialInstanceDynamic* Target, FNam
 	return {MoveTemp(Access)};
 }
 
-TContentTarget<USoundBase> Sound(UAudioComponent* Target)
+TContentTarget<USoundBase> TContentAdapter<UAudioComponent, USoundBase>::Make(UAudioComponent* Target)
 {
 	return Property(Target, &UAudioComponent::GetSound, &UAudioComponent::SetSound);
 }
 
 #if MODCONVENIENCE_WITH_NIAGARA
-TContentTarget<UNiagaraSystem> NiagaraSystem(UNiagaraComponent* Target)
+TContentTarget<UNiagaraSystem> TContentAdapter<UNiagaraComponent, UNiagaraSystem>::Make(UNiagaraComponent* Target)
 {
 	return Property(Target, &UNiagaraComponent::GetAsset,
 	                [](UNiagaraComponent* Component, UNiagaraSystem* System) { Component->SetAsset(System, false); });
 }
 #endif
 
-TContentTarget<UParticleSystem> ParticleSystem(UParticleSystemComponent* Target)
+TContentTarget<UParticleSystem>
+TContentAdapter<UParticleSystemComponent, UParticleSystem>::Make(UParticleSystemComponent* Target)
 {
 	return Property(
 	    Target, [](UParticleSystemComponent* Component)
 	    { return Cast<UParticleSystem>(Component->GetFXSystemAsset()); }, &UParticleSystemComponent::SetTemplate);
 }
 
-TContentTarget<UTexture2D> BrushTexture(UImage* Target)
+TContentTarget<UTexture2D> TContentAdapter<UImage, UTexture2D>::Make(UImage* Target)
 {
 	return ImageBrush<UTexture2D>(Target);
 }
 
-TContentTarget<UMaterialInterface> BrushMaterial(UImage* Target)
+TContentTarget<UMaterialInterface> TContentAdapter<UImage, UMaterialInterface>::Make(UImage* Target)
 {
 	return ImageBrush<UMaterialInterface>(Target);
 }

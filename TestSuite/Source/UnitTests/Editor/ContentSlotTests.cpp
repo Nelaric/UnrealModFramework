@@ -4,17 +4,30 @@
  */
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS && defined(UMF_TEST_CONTENT_SLOTS)
 
+#include "Components/AudioComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/Image.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraphSchema_K2.h"
+#include "Engine/Blueprint.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
+#include "K2Node_BindContentSlot.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "ModContentAdapters.h"
 #include "ModContentSlotLibrary.h"
 #if MODCONVENIENCE_WITH_NIAGARA
 #include "ModNiagaraContentSlot.h"
+#include "NiagaraComponent.h"
 #endif
 #include "ModTestSave.h"
+#include "Particles/ParticleSystemComponent.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
@@ -30,6 +43,20 @@ static_assert(!CContentSlotCallback<decltype([](UClass*) {}), UClass>);
 static_assert(!CContentSlotCallback<decltype([](FClassSlot, int32) {}), UClass>);
 static_assert(!CContentSlotCallback<decltype([](TContentSlot<UTexture2D>) {}), UClass>);
 static_assert(!CContentSlotCallback<decltype([](auto...) {}), UClass>);
+
+using FMeshReceiver = USkeletalMeshComponent*;
+static_assert(
+    std::same_as<decltype(BindContentSlot(std::declval<FMeshReceiver>(), FName{})), TContentSlot<USkeletalMesh>>);
+static_assert(std::same_as<decltype(BindContentSlot<UAnimationAsset>(std::declval<FMeshReceiver&>(), FName{})),
+                           TContentSlot<UAnimationAsset>>);
+static_assert(std::same_as<decltype(BindContentSlot(std::declval<FMeshReceiver>(), FName{}, 0)),
+                           TContentSlot<UMaterialInterface>>);
+static_assert(
+    std::same_as<decltype(BindContentSlot<UMaterialInterface>(std::declval<FMeshReceiver>(), FName{}, FName{})),
+                 TContentSlot<UMaterialInterface>>);
+static_assert(
+    std::same_as<decltype(BindContentSlot(std::declval<UMaterialInstanceDynamic*>(), FName{}, TEXT("BaseColor"))),
+                 TContentSlot<UTexture>>);
 
 // Resolve a built-in class through the real content selector. No test Mod,
 // saved asset or extra editor process is needed.
@@ -141,7 +168,8 @@ bool FContentSlotAdaptersTest::RunTest(const FString&)
 	auto* Second = NewObject<UTexture2D>();
 	Image->SetBrushResourceObject(First);
 	const FSlateBrush Before = Image->GetBrush();
-	auto Slot = BindContentSlot(BrushTexture(Image), TEXT("UI/Portrait"));
+	auto Slot = BindContentSlot(Image, TEXT("UI/Portrait"));
+	static_assert(std::same_as<decltype(Slot), TContentSlot<UTexture2D>>);
 	if (!TestTrue(TEXT("Image target captured"), Slot.IsBound() && Slot.GetDefault() == First))
 	{
 		return false;
@@ -151,6 +179,14 @@ bool FContentSlotAdaptersTest::RunTest(const FString&)
 	TestTrue(TEXT("Reads actual target"), Slot.GetApplied() == Second);
 	TestTrue(TEXT("Restore copies the brush style"), Slot.ApplyDefault() && Image->GetBrush() == Before);
 	Slot.RemoveBind();
+
+	TObjectPtr<UImage> Widget = Image;
+	auto Material =
+	    BindContentSlot<UMaterialInterface>(Widget, TEXT("UI/Material"), [](TContentSlot<UMaterialInterface>) {});
+	static_assert(std::same_as<decltype(Material), TContentSlot<UMaterialInterface>>);
+	TestTrue(TEXT("Explicit asset uses the same image without replacing the widget"),
+	         Material.IsBound() && Widget.Get() == Image);
+	Material.RemoveBind();
 
 	int32 Writes = 0;
 	auto Access = Property(
@@ -174,48 +210,96 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentSlotBlueprintNodesTest,
 
 bool FContentSlotBlueprintNodesTest::RunTest(const FString&)
 {
-	struct FNode
+	struct FBindingCase
 	{
-		const TCHAR* Name;
+		UClass* Receiver;
+		const TCHAR* Choice;
 		UClass* SlotType;
-		UClass* Library = UModContentSlotLibrary::StaticClass();
+		const TCHAR* Extra = nullptr;
 	};
-	const FNode Nodes[] = {
-	    {TEXT("BindSkeletalMeshContentSlot"), UModSkeletalMeshContentSlot::StaticClass()},
-	    {TEXT("BindStaticMeshContentSlot"), UModStaticMeshContentSlot::StaticClass()},
-	    {TEXT("BindAnimationContentSlot"), UModAnimationContentSlot::StaticClass()},
-	    {TEXT("BindMaterialContentSlot"), UModMaterialContentSlot::StaticClass()},
-	    {TEXT("BindMaterialByNameContentSlot"), UModMaterialContentSlot::StaticClass()},
-	    {TEXT("BindDecalMaterialContentSlot"), UModMaterialContentSlot::StaticClass()},
-	    {TEXT("BindTextureParameterContentSlot"), UModTextureContentSlot::StaticClass()},
-	    {TEXT("BindSoundContentSlot"), UModSoundContentSlot::StaticClass()},
+	const FBindingCase Cases[] = {
+	    {USkeletalMeshComponent::StaticClass(), TEXT("Auto"), UModSkeletalMeshContentSlot::StaticClass()},
+	    {UStaticMeshComponent::StaticClass(), TEXT("Auto"), UModStaticMeshContentSlot::StaticClass()},
+	    {USkeletalMeshComponent::StaticClass(), TEXT("Animation"), UModAnimationContentSlot::StaticClass()},
+	    {USkeletalMeshComponent::StaticClass(), TEXT("Material (Index)"), UModMaterialContentSlot::StaticClass(),
+	     TEXT("ElementIndex")},
+	    {USkeletalMeshComponent::StaticClass(), TEXT("Material (Name)"), UModMaterialContentSlot::StaticClass(),
+	     TEXT("MaterialSlot")},
+	    {UDecalComponent::StaticClass(), TEXT("Auto"), UModMaterialContentSlot::StaticClass()},
+	    {UMaterialInstanceDynamic::StaticClass(), TEXT("Auto"), UModTextureContentSlot::StaticClass(),
+	     TEXT("ParameterName")},
+	    {UAudioComponent::StaticClass(), TEXT("Auto"), UModSoundContentSlot::StaticClass()},
 #if MODCONVENIENCE_WITH_NIAGARA
-	    {TEXT("BindNiagaraSystemContentSlot"), UModNiagaraContentSlot::StaticClass(),
-	     UModNiagaraContentSlotLibrary::StaticClass()},
+	    {UNiagaraComponent::StaticClass(), TEXT("Auto"), UModNiagaraContentSlot::StaticClass()},
 #endif
-	    {TEXT("BindParticleSystemContentSlot"), UModParticleSystemContentSlot::StaticClass()},
-	    {TEXT("BindBrushTextureContentSlot"), UModTexture2DContentSlot::StaticClass()},
-	    {TEXT("BindBrushMaterialContentSlot"), UModMaterialContentSlot::StaticClass()},
-	    {TEXT("BindContentVariable"), UModObjectContentSlot::StaticClass()},
+	    {UParticleSystemComponent::StaticClass(), TEXT("Auto"), UModParticleSystemContentSlot::StaticClass()},
+	    {UImage::StaticClass(), TEXT("Auto"), UModTexture2DContentSlot::StaticClass()},
+	    {UImage::StaticClass(), TEXT("Material"), UModMaterialContentSlot::StaticClass()},
+
+	    {nullptr, TEXT("Auto"), UModObjectContentSlot::StaticClass(), TEXT("Variable")},
 	};
 
-	UClass* Library = UModContentSlotLibrary::StaticClass();
-	for (const auto& Node : Nodes)
+	// Exercise real K2 pin reconstruction without saving or compiling an asset.
+	auto* Blueprint = NewObject<UBlueprint>();
+	Blueprint->ParentClass = UObject::StaticClass();
+	auto* Graph = NewObject<UEdGraph>(Blueprint);
+	Graph->Schema = UEdGraphSchema_K2::StaticClass();
+	auto* Source = NewObject<UEdGraphNode>(Graph);
+	UFunction* ImageBinding = nullptr;
+	for (const auto& Entry : Cases)
 	{
-		UFunction* Bind = Node.Library->FindFunctionByName(FName(Node.Name));
-		if (!TestNotNull(Node.Name, Bind))
+		auto* Binding = NewObject<UK2Node_BindContentSlot>(Graph);
+		UEdGraphNode* Node = Binding;
+		Node->AllocateDefaultPins();
+		auto* TargetPin = Node->FindPin(TEXT("Target"));
+		if (!TestNotNull(TEXT("One node accepts a target"), TargetPin))
 		{
 			return false;
 		}
-		const auto* Result = CastField<FObjectProperty>(Bind->GetReturnProperty());
-		TestTrue(Node.Name,
-		         Bind->HasAnyFunctionFlags(FUNC_BlueprintCallable) && Result && Result->PropertyClass == Node.SlotType);
-		const auto* Changed = FindFProperty<FDelegateProperty>(Bind, TEXT("OnChanged"));
-		const auto* Simple = FindFProperty<FDelegateProperty>(Bind, TEXT("OnChangedSimple"));
+		if (Entry.Receiver)
+		{
+			auto* Output = Source->CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Object, Entry.Receiver,
+			                                 Entry.Receiver->GetFName());
+			Output->MakeLinkTo(TargetPin);
+			Node->PinConnectionListChanged(TargetPin);
+		}
+		auto* Choice = Node->FindPin(TEXT("AssetType"));
+		if (!TestNotNull(TEXT("Asset choice"), Choice))
+		{
+			return false;
+		}
+		if (Choice->DefaultValue != Entry.Choice)
+		{
+			Choice->DefaultValue = Entry.Choice;
+			Node->PinDefaultValueChanged(Choice);
+		}
+		UFunction* Function = Binding->GetBindingFunction();
+		if (!TestNotNull(Entry.Choice, Function))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Only the unified node appears in the menu"),
+		         Function->HasAnyFunctionFlags(FUNC_BlueprintCallable) &&
+		             Function->HasMetaData(TEXT("BlueprintInternalUseOnly")));
+		const auto* Output = Node->FindPin(UEdGraphSchema_K2::PN_ReturnValue);
+		const auto* Return = CastField<FObjectProperty>(Function->GetReturnProperty());
+		TestTrue(Entry.Choice, Output && Output->PinType.PinSubCategoryObject.Get() == Entry.SlotType && Return &&
+		                           Return->PropertyClass == Entry.SlotType);
+		TestTrue(TEXT("Selector pin matches the property"), !Entry.Extra || Node->FindPin(Entry.Extra));
+		const auto* Changed = FindFProperty<FDelegateProperty>(Function, TEXT("OnChanged"));
+		const auto* Simple = FindFProperty<FDelegateProperty>(Function, TEXT("OnChangedSimple"));
 		const auto* Input =
 		    Changed ? FindFProperty<FObjectProperty>(Changed->SignatureFunction, TEXT("Slot")) : nullptr;
+		const auto* Callback = Node->FindPin(TEXT("OnChanged"));
 		TestTrue(TEXT("Callback pins agree with the returned slot type"),
-		         Input && Input->PropertyClass == Node.SlotType && Simple && Simple->SignatureFunction->NumParms == 0);
+		         Input && Input->PropertyClass == Entry.SlotType && Callback &&
+		             Callback->PinType.PinSubCategoryMemberReference.MemberName ==
+		                 Changed->SignatureFunction->GetFName() &&
+		             Node->FindPin(TEXT("OnChangedSimple")) && Simple && Simple->SignatureFunction->NumParms == 0);
+		if (Entry.SlotType == UModTexture2DContentSlot::StaticClass())
+		{
+			ImageBinding = Function;
+		}
 	}
 
 	// Execute the reflected thunks exactly as an unconnected Blueprint callback
@@ -224,7 +308,11 @@ bool FContentSlotBlueprintNodesTest::RunTest(const FString&)
 	auto* Image = NewObject<UImage>(&World.Get());
 	auto* Icon = NewObject<UTexture2D>();
 	Image->SetBrushResourceObject(Icon);
-	UFunction* Bind = Library->FindFunctionByName(TEXT("BindBrushTextureContentSlot"));
+	UFunction* Bind = ImageBinding;
+	if (!TestNotNull(TEXT("Inferred image binding"), Bind))
+	{
+		return false;
+	}
 	FStructOnScope Args(Bind);
 	auto* Target = FindFProperty<FObjectProperty>(Bind, TEXT("Target"));
 	auto* Key = FindFProperty<FNameProperty>(Bind, TEXT("SlotId"));
@@ -235,7 +323,7 @@ bool FContentSlotBlueprintNodesTest::RunTest(const FString&)
 	}
 	Target->SetObjectPropertyValue_InContainer(Args.GetStructMemory(), Image);
 	Key->SetPropertyValue_InContainer(Args.GetStructMemory(), FName(TEXT("UI/Icon")));
-	Library->GetDefaultObject()->ProcessEvent(Bind, Args.GetStructMemory());
+	Bind->GetOuterUClass()->GetDefaultObject()->ProcessEvent(Bind, Args.GetStructMemory());
 	auto* Slot = Cast<UModTexture2DContentSlot>(Result->GetObjectPropertyValue_InContainer(Args.GetStructMemory()));
 	if (!TestNotNull(TEXT("Blueprint binding returned a live slot"), Slot))
 	{

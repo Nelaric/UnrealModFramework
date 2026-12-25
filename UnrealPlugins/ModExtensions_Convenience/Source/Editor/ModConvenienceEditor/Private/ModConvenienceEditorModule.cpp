@@ -1,11 +1,10 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModConvenienceEditorModule.cpp
- * @brief Offers writable Blueprint member names on Bind Content Variable.
+ * @brief Supplies asset and variable choices on Bind Content Slot.
  */
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphUtilities.h"
-#include "Engine/Blueprint.h"
-#include "K2Node_CallFunction.h"
+#include "K2Node_BindContentSlot.h"
 #include "ModContentSlotLibrary.h"
 #include "Modules/ModuleManager.h"
 #include "SGraphPinNameList.h"
@@ -13,31 +12,32 @@
 
 namespace Mod::Convenience
 {
-/// Limits the member selector to the variable input of our binding node.
-class FContentVariablePinFactory final : public FGraphPanelPinFactory
+/// Offers choices for the currently connected target.
+class FContentSlotPinFactory final : public FGraphPanelPinFactory
 {
 public:
 	TSharedPtr<SGraphPin> CreatePin(UEdGraphPin* Pin) const override
 	{
-		if (Pin->PinName != TEXT("Variable") || Pin->Direction != EGPD_Input)
+		const auto* Node = Cast<UK2Node_BindContentSlot>(Pin->GetOwningNode());
+		if (!Node || Pin->Direction != EGPD_Input)
 		{
 			return nullptr;
 		}
-		const auto* Call = Cast<UK2Node_CallFunction>(Pin->GetOwningNode());
-		const UFunction* Function = Call ? Call->GetTargetFunction() : nullptr;
-		if (!Function || Function->GetOuter() != UModContentSlotLibrary::StaticClass() ||
-		    Function->GetFName() != GET_FUNCTION_NAME_CHECKED(UModContentSlotLibrary, BindContentVariable))
+		if (Pin->PinName == TEXT("AssetType"))
+		{
+			return SNew(SGraphPinNameList, Pin, Node->GetAssetChoices());
+		}
+		if (Pin->PinName != TEXT("Variable"))
 		{
 			return nullptr;
 		}
-		const auto* Blueprint = Call->GetTypedOuter<UBlueprint>();
-		if (!Blueprint || !Blueprint->SkeletonGeneratedClass)
+		const auto* OwnerClass = Node->GetVariableOwnerClass();
+		if (!OwnerClass)
 		{
 			return nullptr;
 		}
-
 		TArray<TSharedPtr<FName>> Names;
-		for (TFieldIterator<FObjectProperty> Field(Blueprint->SkeletonGeneratedClass); Field; ++Field)
+		for (TFieldIterator<FObjectProperty> Field(OwnerClass); Field; ++Field)
 		{
 			if (UModContentSlotLibrary::CanBindVariable(**Field))
 			{
@@ -54,7 +54,7 @@ class FModConvenienceEditorModule final : public IModuleInterface
 public:
 	void StartupModule() override
 	{
-		Factory = MakeShared<FContentVariablePinFactory>();
+		Factory = MakeShared<FContentSlotPinFactory>();
 		FEdGraphUtilities::RegisterVisualPinFactory(Factory);
 	}
 

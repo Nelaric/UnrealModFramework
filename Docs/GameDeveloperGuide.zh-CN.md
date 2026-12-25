@@ -215,13 +215,13 @@ bool LoadSelectedMod(const FString& Path, const Mod::Loader::FLoadPolicy& Policy
 
 ~~~cpp
 // BeginPlay
-BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"));
+BodyMeshSlot = Mod::BindContentSlot(GetMesh(), TEXT("Body/Hero"));
 
 // EndPlay
 BodyMeshSlot.RemoveBind();
 ~~~
 
-蓝图使用 **Bind Skeletal Mesh Content Slot**，将 Mesh 组件接到 **Target**，将 **Slot ID** 设为 `Body/Hero` 并保存返回的槽位。在 **End Play** 中对该槽位调用 **Remove Bind**。参阅[适配器和回调](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#内容槽)。
+蓝图使用 **Bind Content Slot**，将 Mesh 组件接到 **Target**，**Asset Type** 保持 **Auto**，将 **Slot ID** 设为 `Body/Hero` 并保存返回的槽位。在 **End Play** 中对该槽位调用 **Remove Bind**。参阅[适配器和回调](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#内容槽)。
 
 向作者公布 `Body/Hero`、网格类型和骨架要求。作者需要将工程中的 `Content/UMF/Slots/Body/Hero.uasset` 打进包，并声明 `Content.Body` 权限。[作者示例](../UnrealPlugins/ModExtensions_Convenience/README.zh-CN.md#mod-作者的资源约定)说明如何让打包器收集到该模型。这个动态条目无需再写进核心的 `content` 数组。若同名核心槽已有决议，优先使用核心结果。
 
