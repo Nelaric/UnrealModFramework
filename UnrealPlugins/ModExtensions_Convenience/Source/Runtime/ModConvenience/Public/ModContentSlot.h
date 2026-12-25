@@ -257,35 +257,4 @@ template <class T, class Pointer> TContentTarget<T> VariableTarget(Pointer& Valu
 }
 } // namespace Convenience
 
-/** @brief Binds a native pointer by reference in the current play World.
- * @tparam T Asset type.
- * @tparam Callback Optional change handler.
- * @param Target Writable asset pointer.
- * @param Id Public content key.
- * @param OnChanged Deferred update, or null for automatic writes.
- * @pre Call RemoveBind before moving or destroying the variable.
- * @return Shared handle, empty when no play World can be determined.
- */
-template <class T, class Callback = std::nullptr_t>
-    requires CContentSlotCallback<Callback, T>
-[[nodiscard]] TContentSlot<T> BindContentSlot(T*& Target, FName Id, Callback OnChanged = nullptr)
-{
-	return BindContentSlot(Convenience::VariableTarget<T>(Target), Id, MoveTemp(OnChanged));
-}
-
-/** @brief Binds a reflected asset pointer by reference.
- * @tparam T Asset type.
- * @tparam Callback Optional change handler.
- * @param Target Writable asset pointer.
- * @param Id Public content key.
- * @param OnChanged Deferred update, or null for automatic writes.
- * @pre Call RemoveBind before moving or destroying the variable.
- * @return Shared handle, empty when no play World can be determined.
- */
-template <class T, class Callback = std::nullptr_t>
-    requires CContentSlotCallback<Callback, T>
-[[nodiscard]] TContentSlot<T> BindContentSlot(TObjectPtr<T>& Target, FName Id, Callback OnChanged = nullptr)
-{
-	return BindContentSlot(Convenience::VariableTarget<T>(Target), Id, MoveTemp(OnChanged));
-}
 } // namespace Mod

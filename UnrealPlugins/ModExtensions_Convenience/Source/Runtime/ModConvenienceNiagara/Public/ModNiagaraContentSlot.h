@@ -1,6 +1,6 @@
 ﻿// Copyright (c) 2026 Nelaric Contributors
 /** @file ModNiagaraContentSlot.h
- * @brief Typed content slot nodes for engines that include Niagara.
+ * @brief Typed Niagara bindings for the Bind Content Slot Blueprint node.
  */
 #pragma once
 
@@ -48,7 +48,7 @@ class UModNiagaraContentSlotLibrary final : public UBlueprintFunctionLibrary
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Mod|Content Slots",
-	          meta = (DisplayName = "Bind Niagara System Content Slot", ReturnDisplayName = "Slot",
+	          meta = (BlueprintInternalUseOnly = "true", ModSlotAsset = "Niagara System", ReturnDisplayName = "Slot",
 	                  AutoCreateRefTerm = "OnChanged,OnChangedSimple", AdvancedDisplay = "OnChangedSimple"))
 	/** @brief The Niagara system, preserving compatible user parameters.
 	 * @param Target Live target in the game World.
@@ -57,7 +57,7 @@ public:
 	 * @param OnChangedSimple Alternative callback without arguments.
 	 * @return Slot or null for invalid inputs or conflicting callbacks.
 	 */
-	static UModNiagaraContentSlot* BindNiagaraSystemContentSlot(UNiagaraComponent* Target, FName SlotId,
-	                                                            const FOnModNiagaraSlotChanged& OnChanged,
-	                                                            const FOnModSlotUpdated& OnChangedSimple);
+	static UModNiagaraContentSlot* CreateNiagaraSystemBinding(UNiagaraComponent* Target, FName SlotId,
+	                                                          const FOnModNiagaraSlotChanged& OnChanged,
+	                                                          const FOnModSlotUpdated& OnChangedSimple);
 };

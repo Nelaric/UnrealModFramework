@@ -215,13 +215,13 @@ Bind once per character on the game thread. The binding captures the current mes
 
 ~~~cpp
 // BeginPlay
-BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"));
+BodyMeshSlot = Mod::BindContentSlot(GetMesh(), TEXT("Body/Hero"));
 
 // EndPlay
 BodyMeshSlot.RemoveBind();
 ~~~
 
-In Blueprints use **Bind Skeletal Mesh Content Slot** with the mesh component as **Target** and `Body/Hero` as **Slot ID**. Store the returned slot and call **Remove Bind** on it during **End Play**. See [adapters and callbacks](../UnrealPlugins/ModExtensions_Convenience/README.md#content-slots).
+In Blueprints use **Bind Content Slot** with the mesh component as **Target**, **Asset Type** left on **Auto**, and `Body/Hero` as **Slot ID**. Store the returned slot and call **Remove Bind** on it during **End Play**. See [adapters and callbacks](../UnrealPlugins/ModExtensions_Convenience/README.md#content-slots).
 
 Give authors the key `Body/Hero`, the expected mesh type and the rig requirements. The package needs the cooked asset at `Content/UMF/Slots/Body/Hero.uasset` in the author project and the `Content.Body` grant. The [author example](../UnrealPlugins/ModExtensions_Convenience/README.md#author-asset-convention) shows how to include the asset in the build. Keep this dynamic entry out of the core `content` array. An existing core decision for the same key takes precedence.
 

@@ -16,7 +16,7 @@
 
 ~~~cpp
 // 在 BeginPlay 中绑定。每个目标只需绑定一次。
-BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"));
+BodyMeshSlot = Mod::BindContentSlot(GetMesh(), TEXT("Body/Hero"));
 
 // 在 EndPlay 中停止更新，保留当前值。
 BodyMeshSlot.RemoveBind();
@@ -26,12 +26,12 @@ BodyMeshSlot.RemoveBind();
 
 ### 变量和回调
 
-可以直接绑定地址稳定的 `USkeletalMesh*` 或 `TObjectPtr<USkeletalMesh>` 成员。普通变量使用 UE 当前游戏 World，无法确定时绑定失败。在变量移动、销毁或回调捕获对象失效前调用 `RemoveBind()`。需要触发组件 Setter 时选用对应的适配器。以下每行是一种独立用法。
+可以直接绑定地址稳定的 `USkeletalMesh*` 或 `TObjectPtr<USkeletalMesh>` 成员。普通变量使用 UE 当前游戏 World，无法确定时绑定失败。在变量移动、销毁或回调捕获对象失效前调用 `RemoveBind()`。需要调用组件的设置函数时，直接传入组件。以下每行是一种独立用法。
 
 ~~~cpp
 BodyMeshSlot = Mod::BindContentSlot(BodyMesh, TEXT("Body/Hero"));
 BodyMeshSlot = Mod::BindContentSlot<USkeletalMesh>(BodyMesh, TEXT("Body/Hero"), [this] { RefreshPreview(); });
-BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Hero"),
+BodyMeshSlot = Mod::BindContentSlot(GetMesh(), TEXT("Body/Hero"),
     [this](auto Slot) { Preview(Slot.Get()); });
 ~~~
 
@@ -41,24 +41,28 @@ BodyMeshSlot = Mod::BindContentSlot(Mod::SkeletalMesh(GetMesh()), TEXT("Body/Her
 
 ### 蓝图与 C++ 目标
 
-在 **Begin Play** 或 **Construct** 中绑定目标，保存返回的 **Slot**。两个事件都不连接时自动应用。连接 **On Changed** 可接收带类型的槽位，展开高级引脚可使用无参事件 **On Changed Simple**。同时连接两者会导致绑定失败。用 **Get** 预览，用 **Apply** 确认。在 **End Play** 或 **Destruct** 中对槽位调用 **Remove Bind**。**Bind Content Variable** 可以从下拉框选择当前蓝图的可写对象成员，返回对象槽位。绑定失败时返回空对象。
+在 **Begin Play** 或 **Construct** 中创建 **Bind Content Slot**，将组件或控件接到 **Target**，填写 **Slot ID**，保存返回的 **Slot**。**Asset Type** 默认为 **Auto**。要改绑动画或材质，从同一节点的下拉框选择对应类型。节点会同步调整 **Slot**、**On Changed** 和所需参数引脚。绑定可写对象成员时，留空 **Target** 从当前蓝图的 **Variable** 中选择成员，也可以连接所属对象并选择 **Variable**。
 
-| C++ 目标 | 目标类型 | 资产类型 | 蓝图节点 |
+两个事件都留空时自动应用。连接 **On Changed** 可接收带类型的槽位，展开高级引脚可使用无参事件 **On Changed Simple**。只连接其中一个事件。用 **Get** 预览，用 **Apply** 确认。在 **End Play** 或 **Destruct** 中对槽位调用 **Remove Bind**。绑定失败时返回空对象。
+
+C++ 根据目标类型和可选的索引或名称选择 `Mod::TContentAdapter<目标类型, 资源类型>` 特化。下表中 `Id` 为内容键，回调可放在最后。显式写出默认类型也有效，例如 `Mod::BindContentSlot<USkeletalMesh>(GetMesh(), Id)`。
+
+| C++ 调用 | 目标类型 | 资源类型 | 蓝图 Asset Type 和附加引脚 |
 | --- | --- | --- | --- |
-| `Mod::SkeletalMesh(GetMesh())` | `USkeletalMeshComponent` | `USkeletalMesh` | **Bind Skeletal Mesh Content Slot** |
-| `Mod::StaticMesh(Weapon)` | `UStaticMeshComponent` | `UStaticMesh` | **Bind Static Mesh Content Slot** |
-| `Mod::Animation(DisplayMesh)` | `USkeletalMeshComponent` | `UAnimationAsset` | **Bind Animation Content Slot** |
-| `Mod::Material(GetMesh(), 0)` | `UMeshComponent` | `UMaterialInterface` | **Bind Material Content Slot** |
-| `Mod::MaterialByName(GetMesh(), TEXT("Armor"))` | `UMeshComponent` | `UMaterialInterface` | **Bind Material by Name Content Slot** |
-| `Mod::DecalMaterial(Decal)` | `UDecalComponent` | `UMaterialInterface` | **Bind Decal Material Content Slot** |
-| `Mod::TextureParameter(MID, TEXT("BaseColor"))` | `UMaterialInstanceDynamic` | `UTexture` | **Bind Texture Parameter Content Slot** |
-| `Mod::Sound(Audio)` | `UAudioComponent` | `USoundBase` | **Bind Sound Content Slot** |
-| `Mod::NiagaraSystem(Trail)` | `UNiagaraComponent` | `UNiagaraSystem` | **Bind Niagara System Content Slot** |
-| `Mod::ParticleSystem(Emitter)` | `UParticleSystemComponent` | `UParticleSystem` | **Bind Particle System Content Slot** |
-| `Mod::BrushTexture(Avatar)` | `UImage` | `UTexture2D` | **Bind Brush Texture Content Slot** |
-| `Mod::BrushMaterial(HealthBar)` | `UImage` | `UMaterialInterface` | **Bind Brush Material Content Slot** |
+| `Mod::BindContentSlot(GetMesh(), Id)` | `USkeletalMeshComponent` | `USkeletalMesh` | Auto |
+| `Mod::BindContentSlot(Weapon, Id)` | `UStaticMeshComponent` | `UStaticMesh` | Auto |
+| `Mod::BindContentSlot<UAnimationAsset>(GetMesh(), Id)` | `USkeletalMeshComponent` | `UAnimationAsset` | Animation |
+| `Mod::BindContentSlot(GetMesh(), Id, 0)` | `UMeshComponent` | `UMaterialInterface` | Material (Index) · Element Index |
+| `Mod::BindContentSlot(GetMesh(), Id, TEXT("Armor"))` | `UMeshComponent` | `UMaterialInterface` | Material (Name) · Material Slot |
+| `Mod::BindContentSlot(Decal, Id)` | `UDecalComponent` | `UMaterialInterface` | Auto |
+| `Mod::BindContentSlot(MID, Id, TEXT("BaseColor"))` | `UMaterialInstanceDynamic` | `UTexture` | Auto · Parameter Name |
+| `Mod::BindContentSlot(Audio, Id)` | `UAudioComponent` | `USoundBase` | Auto |
+| `Mod::BindContentSlot(Trail, Id)` | `UNiagaraComponent` | `UNiagaraSystem` | Auto |
+| `Mod::BindContentSlot(Emitter, Id)` | `UParticleSystemComponent` | `UParticleSystem` | Auto |
+| `Mod::BindContentSlot(Avatar, Id)` | `UImage` | `UTexture2D` | Auto |
+| `Mod::BindContentSlot<UMaterialInterface>(HealthBar, Id)` | `UImage` | `UMaterialInterface` | Material |
 
-动画绑定只操作单节点播放器，不切换动画蓝图模式。按名称绑定的材质在模型变化后重新定位。动态材质中应已声明纹理参数。画刷适配器保留原有布局。插件使用 UMG。只有引擎包含 Niagara 且目标启用它时，才会提供 Niagara 适配器和对应的强类型蓝图节点。编辑器模块提供蓝图成员选择器。
+动画绑定只操作单节点播放器，不切换动画蓝图模式。按名称绑定的材质在模型变化后重新定位。动态材质中应已声明纹理参数。画刷适配器保留原有布局。插件使用 UMG。只有引擎包含 Niagara 且目标启用它时，才会提供 Niagara 适配器和对应的强类型引脚。编辑器模块提供蓝图成员选择器。
 
 ## Mod 作者的资源约定
 

@@ -23,7 +23,9 @@ public class UnitTests : ModuleRules
 			)
 			{
 				PrivateDefinitions.Add("UMF_TEST_CONTENT_SLOTS=1");
-				PrivateDependencyModuleNames.AddRange(new[] { "ModConvenience", "UMG", "SlateCore" });
+				PrivateDependencyModuleNames.AddRange(
+					new[] { "ModConvenience", "ModConvenienceEditor", "BlueprintGraph", "UMG", "SlateCore" }
+				);
 			}
 		}
 	}
