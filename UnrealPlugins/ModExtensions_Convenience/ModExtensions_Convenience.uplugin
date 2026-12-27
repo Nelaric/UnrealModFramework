@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
-	"VersionName": "1.0.0-beta.3",
+	"Version": 2,
+	"VersionName": "1.0.0-beta.0.dev.8",
 	"FriendlyName": "Mod Extensions - Convenience",
 	"Description": "World-scoped runtime shortcuts for Mod content, patches, services, objects, saves and networking.",
 	"Category": "Mod Framework",
